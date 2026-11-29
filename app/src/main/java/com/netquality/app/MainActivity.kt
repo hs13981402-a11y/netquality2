@@ -1509,7 +1509,6 @@ class MainActivity : AppCompatActivity() {
                 // ۱) اطلاعات اتصال
                 val publicIp = fetchPublicIp()
                 val ni = withContext(Dispatchers.IO) { readNetInfo() }
-                val publicIp = fetchPublicIp()
                 info = ni
                 val sb = StringBuilder("📶 اتصال\nنوع: ${ni.type}\nIP عمومی (WAN): $publicIp")
                 if (ni.ssid.isNotEmpty()) sb.append("\nشبکه: ${ni.ssid}")
