@@ -406,27 +406,30 @@ object Net {
         val end = json.optJSONObject("end")
             ?: throw IllegalStateException("آزمون اجرا شد، اما بخش آمار نهایی در پاسخ iperf3 وجود ندارد.")
         // Prefer receiver-side statistics; sender totals alone cannot establish packet loss.
-        val summary = end.optJSONObject("sum_received")
+        val receiverSummary = end.optJSONObject("sum_received")
+        val summary = receiverSummary
             ?: end.optJSONObject("sum")
-            ?: end.optJSONObject("sum_sent")
-            ?: throw IllegalStateException("آمار نهایی UDP در خروجی iperf3 وجود ندارد.")
-        val sent = summary.optLong("packets", 0L)
+            ?: throw IllegalStateException("آمار معتبر سمت گیرنده UDP در خروجی iperf3 وجود ندارد.")
+        val packetCount = summary.optLong("packets", 0L)
         val lost = summary.optLong("lost_packets", -1L)
         val hasLossPercent = summary.has("lost_percent")
-        if (sent <= 0L) {
+        if (packetCount <= 0L) {
             throw IllegalStateException("هیچ دیتاگرام UDP در آمار نهایی ثبت نشده است؛ سرور یا پورت UDP داده پاسخ نداده.")
         }
         if (lost < 0L && !hasLossPercent) {
             throw IllegalStateException("سرور آمار سمت گیرنده و Packet Loss را برنگرداند؛ نتیجه قابل اندازه‌گیری نیست.")
         }
-        val received = (sent - lost.coerceAtLeast(0L)).coerceAtLeast(0L)
+        val safeLost = lost.coerceAtLeast(0L)
+        // Modern iperf3 sum_received.packets is the receiver count; legacy sum.packets is total sent.
+        val received = if (receiverSummary != null) packetCount else (packetCount - safeLost).coerceAtLeast(0L)
+        val sent = if (receiverSummary != null) packetCount + safeLost else packetCount
         val loss = if (hasLossPercent) summary.optDouble("lost_percent", 0.0)
-            else lost.coerceAtLeast(0L) * 100.0 / sent
+            else safeLost * 100.0 / sent
         val jitter = summary.optDouble("jitter_ms", 0.0)
         val mbps = summary.optDouble("bits_per_second", 0.0) / 1_000_000.0
         val totalRateLabel = String.format(Locale.US, "%.3f", totalMbps).trimEnd('0').trimEnd('.') + " Mbps"
         return IperfUdpResult(
-            host, port, totalRateLabel, sent, received, lost.coerceAtLeast(0L), loss, jitter, mbps,
+            host, port, totalRateLabel, sent, received, safeLost, loss, jitter, mbps,
             durationSeconds = durationSeconds, parallelStreams = parallelStreams, reverse = reverse
         )
     }
