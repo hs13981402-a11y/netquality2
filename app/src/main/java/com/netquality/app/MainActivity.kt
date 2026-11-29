@@ -320,6 +320,7 @@ class MainActivity : AppCompatActivity() {
         setupAppearanceSettings()
         applyUiLanguage()
         applyAppearanceColors()
+        applyReportPresentation()
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED
@@ -594,6 +595,41 @@ class MainActivity : AppCompatActivity() {
             }
         }
         showPanel(0)
+    }
+
+    private fun applyReportPresentation() {
+        val dark = isDarkTheme()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val fill = Color.parseColor(if (dark) "#162338" else "#FFFFFF")
+        val stroke = Color.parseColor(if (dark) "#30445F" else "#DFE7F0")
+        val text = Color.parseColor(if (dark) "#E7EEF7" else "#263B53")
+        val reportIds = intArrayOf(
+            R.id.tvStatus, R.id.tvLog, R.id.tvFilterResult, R.id.tvDnsLookupResult,
+            R.id.tvUdpLossResult, R.id.tvUploadLossResult, R.id.tvAndroidConnectivityResult,
+            R.id.tvTable, R.id.tvPlotInfo
+        )
+        reportIds.forEach { id ->
+            findViewById<TextView>(id)?.apply {
+                setTextColor(text)
+                textSize = if (id == R.id.tvPlotInfo) 13f else 13.5f
+                setLineSpacing(dp(5).toFloat(), 1.08f)
+                setPadding(dp(15), dp(14), dp(15), dp(14))
+                minHeight = dp(58)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(fill)
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), stroke)
+                }
+                elevation = dp(1).toFloat()
+                if (id == R.id.tvTable) {
+                    typeface = Typeface.MONOSPACE
+                    textSize = 10f
+                    textDirection = View.TEXT_DIRECTION_LTR
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR
+                }
+            }
+        }
     }
 
     private fun showPanel(i: Int) {
@@ -878,35 +914,24 @@ class MainActivity : AppCompatActivity() {
         return host to port
     }
 
-    private suspend fun runDnsUdpFallback(): Pair<String, Net.UdpLossResult> = withContext(Dispatchers.IO) {
-        val servers = listOf(
-            "5.200.200.200" to "DNS مخابرات",
-            "2.189.44.44" to "DNS زیرساخت",
-            "1.1.1.1" to "Cloudflare DNS",
-            "8.8.8.8" to "Google DNS"
-        )
-        val results = servers.map { (host, label) ->
-            val result = Net.udpLossTest(host, "example.com", 20, 1200)
-            Triple(host, label, result)
+    private fun formatIperfUdpReport(publicIp: String, result: Net.IperfUdpResult, title: String): String =
+        buildString {
+            append("NETQUALITY  •  UDP PERFORMANCE REPORT\n")
+            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+            append("IP عمومی (WAN): $publicIp\n")
+            append("نوع آزمون: $title\n")
+            append("سرور مقصد: ${result.host}:${result.port}\n")
+            append("نرخ هدف ارسال: ${result.bitrate}\n")
+            append("مدت آزمون: گزارش سمت سرور iperf3\n")
+            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+            append("بسته‌های مبنای محاسبه: ${result.sentPackets}\n")
+            append("بسته‌های ازدست‌رفته: ${result.lostPackets}\n")
+            append("Packet Loss: ${"%.3f".format(Locale.US, result.lossPercent)}٪\n")
+            append("Jitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\n")
+            append("Throughput دریافتی: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n")
+            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+            append("تفسیر: آمار Loss و Jitter از سمت گیرنده iperf3 استخراج شده است؛ این عدد مربوط به UDP datagramهای آزمون است، نه الزاماً تمام بسته‌های IP مسیر.")
         }
-        val best = results.maxByOrNull { it.third.received }
-            ?: throw IllegalStateException("هیچ DNS برای آزمون UDP انتخاب نشد.")
-        if (best.third.received == 0) {
-            throw IllegalStateException("iperf3 در دسترس نبود و هیچ‌یک از DNSها نیز از طریق UDP/53 پاسخ ندادند. احتمال محدودیت UDP/53 وجود دارد.")
-        }
-        best.first to best.third
-    }
-
-    private fun formatDnsUdpFallback(host: String, result: Net.UdpLossResult, purpose: String): String {
-        return "روش جایگزین: UDP/53 DNS Request-Response\n" +
-            "سرور پاسخ‌گو: $host:53\n" +
-            "درخواست‌ها: ${result.sent}\nپاسخ‌های دریافت‌شده: ${result.received}\n" +
-            "عدم دریافت پاسخ: ${"%.2f".format(Locale.US, result.loss)}٪\n" +
-            "میانگین RTT پاسخ‌ها: ${"%.2f".format(Locale.US, result.avgRttMs)} ms\n" +
-            "Jitter پاسخ‌ها: ${"%.2f".format(Locale.US, result.jitterMs)} ms\n\n" +
-            "توجه: این روش دسترسی و کیفیت تبادل DNS روی UDP/53 را می‌سنجد و جایگزین اندازه‌گیری عمومی iperf3 یا Packet Loss تمام ترافیک UDP نیست. " +
-            "برای آزمون $purpose یک سرور iperf3 اختصاصی لازم است."
-    }
 
     private fun runStandaloneUdpLoss() {
         val button = findViewById<Button>(R.id.btnUdpLoss)
@@ -916,16 +941,14 @@ class MainActivity : AppCompatActivity() {
             try {
                 val publicIp = fetchPublicIp()
                 val result = runIperfUdpWithFallback("1M", 10)
-                tvUdpLossResult.text = "IP عمومی (WAN): $publicIp\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nسرور: ${result.host}:${result.port}\nنرخ هدف: ${result.bitrate}\nبسته‌های گزارش‌شده: ${result.sentPackets}\nبسته‌های ازدست‌رفته: ${result.lostPackets}\nPacket Loss: ${"%.2f".format(Locale.US, result.lossPercent)}%\nJitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\nنرخ واقعی: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps"
+                tvUdpLossResult.text = formatIperfUdpReport(publicIp, result, "UDP • آزمون کیفیت")
             } catch (e: Exception) {
-                tvUdpLossResult.text = if (cbAutoIperfServer.isChecked) {
-                    try {
-                        val (host, result) = runDnsUdpFallback()
-                        "سرورهای عمومی iperf3 در دسترس نبودند.\n\n" + formatDnsUdpFallback(host, result, "Packet Loss")
-                    } catch (fallback: Exception) {
-                        "آزمون ناموفق بود.\niperf3: " + (e.message ?: "خطا") + "\nآزمون جایگزین: " + (fallback.message ?: "خطا")
-                    }
-                } else manualIperfFailure(e, "Packet Loss")
+                tvUdpLossResult.text = buildString {
+                    append("آزمون واقعی iperf3 انجام نشد\n")
+                    append("وضعیت: سرور قابل استفاده یا پاسخ آماری معتبر دریافت نشد\n\n")
+                    append(if (cbAutoIperfServer.isChecked) e.message ?: "هیچ سرور عمومی آزمون را کامل نکرد." else manualIperfFailure(e, "Packet Loss"))
+                    append("\n\nاین نتیجه به معنی Packet Loss صفر یا سلامت مسیر نیست؛ آزمون قابل اندازه‌گیری نبوده است.")
+                }
             } finally { button.isEnabled = true }
         }
     }
@@ -938,18 +961,13 @@ class MainActivity : AppCompatActivity() {
             try {
                 val publicIp = fetchPublicIp()
                 val result = runIperfUdpWithFallback("10M", 15)
-                tvUploadLossResult.text = "IP عمومی (WAN): $publicIp\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nآزمون UDP Upload به سرور ${result.host}:${result.port}\nنرخ هدف ارسال: ${result.bitrate}\nبسته‌های ارسالی/گزارش‌شده: ${result.sentPackets}\nبسته‌های ازدست‌رفته: ${result.lostPackets}\nPacket Loss در مسیر Upload: ${"%.2f".format(Locale.US, result.lossPercent)}%\nJitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\nنرخ دریافت‌شده در سرور: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n\nاین آزمون افت بسته‌های UDP ارسالی از گوشی به سرور را می‌سنجد؛ آزمون اشباع هم‌زمان TCP نیست."
+                tvUploadLossResult.text = formatIperfUdpReport(publicIp, result, "UDP • آزمون زیر بار آپلود")
             } catch (e: Exception) {
-                tvUploadLossResult.text = if (cbAutoIperfServer.isChecked) {
-                    try {
-                        val (host, result) = runDnsUdpFallback()
-                        "سرورهای عمومی iperf3 در دسترس نبودند.\n\n" +
-                            formatDnsUdpFallback(host, result, "Upload") +
-                            "\n\nاین نتیجه Packet Loss آپلود را نشان نمی‌دهد؛ برای سنجش یک‌طرفه آپلود باید سرور iperf3 اختصاصی در دسترس باشد."
-                    } catch (fallback: Exception) {
-                        "آزمون ناموفق بود.\niperf3: " + (e.message ?: "خطا") + "\nآزمون جایگزین: " + (fallback.message ?: "خطا")
-                    }
-                } else manualIperfFailure(e, "UDP Upload")
+                tvUploadLossResult.text = buildString {
+                    append("آزمون UDP زیر بار آپلود قابل اندازه‌گیری نبود\n\n")
+                    append(if (cbAutoIperfServer.isChecked) e.message ?: "هیچ سرور عمومی آزمون را کامل نکرد." else manualIperfFailure(e, "UDP Upload"))
+                    append("\n\nبرای اعلام Packet Loss، گزارش سمت سرور iperf3 الزامی است؛ تست DNS جایگزین این اندازه‌گیری نیست.")
+                }
             } finally { button.isEnabled = true }
         }
     }
@@ -2142,7 +2160,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun runIcmpPlot(host: String) {
-        tvPlotInfo.text = "⏳ در حال پیدا کردن مسیر…"
+        tvPlotInfo.text = "⏳ در حال پیدا کردن مسیر و دریافت IP عمومی…"
+        val publicIp = fetchPublicIp()
         tvTable.text = ""
         graph.data = emptyList()
         graphLarge.data = emptyList()
@@ -2180,7 +2199,7 @@ class MainActivity : AppCompatActivity() {
 
         val note = if (destIdx >= 0) "" else "\n⚠️ مقصد به ICMP جواب نمی‌دهد؛ مسیر تا آخرین هاپ پاسخ‌دهنده نشان داده شده."
         while (true) {
-            render(stats, "مقصد: $host ($ip) | هاپ: $hops$note")
+            render(stats, "مقصد: $host ($ip) | IP عمومی (WAN): $publicIp | هاپ: $hops$note")
             val t0 = System.currentTimeMillis()
             val res = coroutineScope {
                 (1..hops).map { t -> async(Dispatchers.IO) { Net.probeTtl(ip, t, base) } }
@@ -2193,6 +2212,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun runTcpPlot(host: String, port: Int) {
+        val publicIp = fetchPublicIp()
         tvTable.text = ""
         graph.data = emptyList()
         graphLarge.data = emptyList()
@@ -2203,7 +2223,7 @@ class MainActivity : AppCompatActivity() {
         while (true) {
             val rtt = withContext(Dispatchers.IO) { Net.tcpOnce(host, port, 2000) }
             s.add(rtt, null)
-            render(listOf(s), "TCP Ping به $host پورت $port")
+            render(listOf(s), "TCP Ping به $host پورت $port | IP عمومی (WAN): $publicIp")
             delay(refreshIntervalMs())
         }
     }
@@ -2230,7 +2250,7 @@ class MainActivity : AppCompatActivity() {
         tvTable.textSize = 9f
         tvTable.setLineSpacing(0f, 0.92f)
         tvTable.text = table
-        tvPlotInfo.text = "$header | نمونه: $sent | Loss هر ردیف در ستون Loss %"
+        tvPlotInfo.text = "$header\nتعداد نمونه‌های ثبت‌شده: $sent  •  ستون Loss، درصد عدم پاسخ همان هاپ را نشان می‌دهد."
         val selected = stats.last()
         val latestPing = selected.hist.lastOrNull()?.takeIf { it >= 0 }
         val validJitter = selected.jitterHist.filter { it >= 0 }
@@ -2249,7 +2269,7 @@ class MainActivity : AppCompatActivity() {
         graphLarge.data = selected.hist.toList()
         graphJitter.data = selected.jitterHist.toList()
         graphLoss.data = selected.lossHist.toList()
-        lastPlotReport = header + "\n" + table + "\nPing: ${f0(selected.avg)} ms | Jitter لحظه‌ای: ${f0(selected.jitterHist.lastOrNull() ?: 0.0)} ms | Packet Loss: ${f1(selected.loss)}%"
+        lastPlotReport = "گزارش Traceroute / PingPlotter\n$header\n\n$table\n\nمیانگین RTT: ${f0(selected.avg)} ms\nJitter میانگین: ${f0(avgJitter)} ms\nPacket Loss: ${f1(selected.loss)}%\nIP عمومی (WAN) در سربرگ گزارش ثبت شده است."
     }
 
     private fun spark(h: List<Double>): String {
