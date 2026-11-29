@@ -813,7 +813,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="آزمایشگاه عملکرد UDP"
+                    android:text="آزمایشگاه کیفیت اتصال TCP و UDP"
                     android:textColor="#102A43"
                     android:textSize="22sp"
                     android:textStyle="bold" />
@@ -821,7 +821,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="آزمون مبتنی بر موتور واقعی iperf3؛ اندازه‌گیری نرخ ارسال، Packet Loss و Jitter با اتکا به آمار گیرنده"
+                    android:text="چهار آزمون واقعی iperf3 برای سنجش سرعت، بازفرستادگی TCP، Packet Loss و Jitter در مسیر آپلود و دانلود"
                     android:textColor="#607080"
                     android:textSize="13sp"
                     android:lineSpacingExtra="3dp" />
