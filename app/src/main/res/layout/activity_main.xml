@@ -967,6 +967,69 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:text="آزمون‌های TCP"
+                        android:textColor="#087F8C"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="5dp"
+                        android:text="سرعت انتقال و تعداد بازفرستادگی TCP (Retr) از آمار iperf3 نمایش داده می‌شود. Retr شاخص سمت فرستنده است."
+                        android:textColor="#607080"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="3dp" />
+                    <Button
+                        android:id="@+id/btnTcpUpload"
+                        android:layout_width="match_parent"
+                        android:layout_height="50dp"
+                        android:layout_marginTop="10dp"
+                        android:text="شروع TCP Upload"
+                        android:textColor="#FFFFFF"
+                        android:backgroundTint="#087F8C" />
+                    <TextView
+                        android:id="@+id/tvTcpUploadResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:padding="14dp"
+                        android:background="@drawable/report_card"
+                        android:text="نتیجه TCP Upload هنوز ثبت نشده است."
+                        android:textColor="#243B53"
+                        android:textSize="13sp"
+                        android:lineSpacingExtra="4dp"
+                        android:textIsSelectable="true" />
+                    <Button
+                        android:id="@+id/btnTcpDownload"
+                        android:layout_width="match_parent"
+                        android:layout_height="50dp"
+                        android:layout_marginTop="14dp"
+                        android:text="شروع TCP Reverse • Download"
+                        android:textColor="#FFFFFF"
+                        android:backgroundTint="#0E9F9A" />
+                    <TextView
+                        android:id="@+id/tvTcpDownloadResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:padding="14dp"
+                        android:background="@drawable/report_card"
+                        android:text="نتیجه TCP Reverse هنوز ثبت نشده است."
+                        android:textColor="#243B53"
+                        android:textSize="13sp"
+                        android:lineSpacingExtra="4dp"
+                        android:textIsSelectable="true" />
+                </LinearLayout>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/panel_card">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
                         android:text="۱. آزمون عادی UDP • Upload"
                         android:textColor="#087F8C"
                         android:textSize="17sp"
@@ -1042,6 +1105,44 @@
                         android:textSize="14sp"
                         android:lineSpacingExtra="4dp"
                         android:textIsSelectable="true" />
+                </LinearLayout>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/panel_card">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="گزارش جامع چهار آزمون"
+                        android:textColor="#087F8C"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="نتایج TCP و UDP، هر دو جهت Upload و Download، در یک گزارش گردآوری می‌شوند. آزمون‌های اجرا‌نشده نیز مشخص می‌مانند."
+                        android:textColor="#607080"
+                        android:textSize="12sp" />
+                    <Button
+                        android:id="@+id/btnSharePacketReport"
+                        android:layout_width="match_parent"
+                        android:layout_height="52dp"
+                        android:layout_marginTop="10dp"
+                        android:text="اشتراک‌گذاری گزارش PDF"
+                        android:textColor="#FFFFFF"
+                        android:backgroundTint="#087F8C" />
+                    <Button
+                        android:id="@+id/btnSharePacketText"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="6dp"
+                        android:text="ارسال خلاصه متنی"
+                        android:textColor="#087F8C"
+                        android:backgroundTint="#E6F4F4" />
                 </LinearLayout>
                 <TextView
                     android:layout_width="match_parent"
