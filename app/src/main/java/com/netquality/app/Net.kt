@@ -335,7 +335,7 @@ object Net {
 
     data class IperfUdpResult(
         val host: String, val port: Int, val bitrate: String,
-        val sentPackets: Long, val lostPackets: Long, val lossPercent: Double,
+        val sentPackets: Long, val receivedPackets: Long, val lostPackets: Long, val lossPercent: Double,
         val jitterMs: Double, val throughputMbps: Double,
         val mode: String = "iperf3", val avgRttMs: Double = 0.0,
         val durationSeconds: Int = 0, val parallelStreams: Int = 1, val reverse: Boolean = false
@@ -425,8 +425,84 @@ object Net {
         val mbps = summary.optDouble("bits_per_second", 0.0) / 1_000_000.0
         val totalRateLabel = String.format(Locale.US, "%.3f", totalMbps).trimEnd('0').trimEnd('.') + " Mbps"
         return IperfUdpResult(
-            host, port, totalRateLabel, sent, lost.coerceAtLeast(0L), loss, jitter, mbps,
+            host, port, totalRateLabel, sent, received, lost.coerceAtLeast(0L), loss, jitter, mbps,
             durationSeconds = durationSeconds, parallelStreams = parallelStreams, reverse = reverse
+        )
+    }
+
+    data class IperfTcpResult(
+        val host: String, val port: Int, val throughputMbps: Double,
+        val retransmits: Long?, val durationSeconds: Int,
+        val parallelStreams: Int, val reverse: Boolean
+    )
+
+    /** TCP throughput and sender-side retransmission count from iperf3. */
+    fun iperfTcpTest(
+        context: android.content.Context, host: String, port: Int,
+        durationSeconds: Int = 10, parallelStreams: Int = 1, reverse: Boolean = false
+    ): IperfTcpResult {
+        require(host.isNotBlank()) { "آدرس سرور خالی است." }
+        require(port in 1..65535) { "پورت سرور معتبر نیست." }
+        require(durationSeconds in 5..60) { "مدت آزمون باید بین ۵ تا ۶۰ ثانیه باشد." }
+        require(parallelStreams in 1..16) { "تعداد جریان‌های موازی باید بین 1 تا 16 باشد." }
+        if (!android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
+            throw IllegalStateException("موتور iperf3 این نسخه فقط برای Android ARM64 (arm64-v8a) بسته‌بندی شده است.")
+        }
+        val executable = java.io.File(context.applicationInfo.nativeLibraryDir, "libiperf3.so")
+        if (!executable.isFile || executable.length() < 100_000L || !executable.canExecute()) {
+            throw IllegalStateException("موتور iperf3 در بسته برنامه پیدا نشد یا قابل اجرا نیست.")
+        }
+        val outputFile = java.io.File(context.cacheDir, "iperf3-tcp-result.json")
+        val command = arrayListOf(
+            executable.absolutePath, "-c", host, "-p", port.toString(),
+            "-P", parallelStreams.toString(), "-t", durationSeconds.toString(),
+            "--get-server-output"
+        )
+        if (reverse) command.add("-R")
+        command.add("-J")
+        val process = try {
+            ProcessBuilder(command).redirectErrorStream(true).redirectOutput(outputFile).start()
+        } catch (e: java.io.IOException) {
+            throw IllegalStateException("اجرای موتور iperf3 ممکن نشد: " + e.message, e)
+        }
+        if (!process.waitFor((durationSeconds + 30).toLong(), java.util.concurrent.TimeUnit.SECONDS)) {
+            process.destroy()
+            if (!process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly()
+            outputFile.delete()
+            throw IllegalStateException("زمان آزمون TCP به پایان رسید؛ سرور یا مسیر پاسخ کامل نداد.")
+        }
+        val output = try { outputFile.readText() } finally { outputFile.delete() }
+        val jsonStart = output.indexOf('{')
+        val jsonEnd = output.lastIndexOf('}')
+        if (jsonStart < 0 || jsonEnd <= jsonStart) {
+            throw IllegalStateException("پاسخ JSON معتبر از iperf3 دریافت نشد: " + output.takeLast(700))
+        }
+        val json = try { JSONObject(output.substring(jsonStart, jsonEnd + 1)) }
+            catch (e: Exception) { throw IllegalStateException("خروجی JSON قابل خواندن نیست: " + e.message) }
+        json.optString("error").takeIf { it.isNotBlank() }?.let { throw IllegalStateException("iperf3: $it") }
+        if (process.exitValue() != 0) {
+            throw IllegalStateException("iperf3 با کد ${process.exitValue()} متوقف شد: " + output.takeLast(700))
+        }
+        val end = json.optJSONObject("end")
+            ?: throw IllegalStateException("آمار نهایی TCP در پاسخ iperf3 وجود ندارد.")
+        val clientSent = end.optJSONObject("sum_sent")
+        val clientReceived = end.optJSONObject("sum_received")
+        var retransmits: Long? = clientSent?.takeIf { it.has("retransmits") }?.optLong("retransmits")
+        var throughput = clientReceived?.optDouble("bits_per_second", 0.0) ?: 0.0
+        if (throughput <= 0.0) throughput = clientSent?.optDouble("bits_per_second", 0.0) ?: 0.0
+        if (reverse) {
+            val serverJson = when (val value = json.opt("server_output_json")) {
+                is JSONObject -> value
+                is String -> try { JSONObject(value) } catch (_: Exception) { null }
+                else -> null
+            }
+            val serverSent = serverJson?.optJSONObject("end")?.optJSONObject("sum_sent")
+            if (serverSent?.has("retransmits") == true) retransmits = serverSent.optLong("retransmits")
+        }
+        if (throughput <= 0.0) throw IllegalStateException("نرخ انتقال TCP در خروجی iperf3 موجود نیست.")
+        return IperfTcpResult(
+            host, port, throughput / 1_000_000.0, retransmits,
+            durationSeconds, parallelStreams, reverse
         )
     }
 
