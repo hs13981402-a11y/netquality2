@@ -1373,7 +1373,8 @@ class MainActivity : AppCompatActivity() {
                     .append(responseMs?.let { "$it ms" } ?: "—").append("\\n")
                 if (!location.isNullOrBlank()) append("Location: ").append(location).append("\\n")
                 if (!contentType.isNullOrBlank()) append("Content-Type: ").append(contentType).append("\\n")
-                append(if (english) "RESULT / INTERPRETATION: " else "ارزیابی: ").append(verdict)\n                append("\n└────────────────────────────")
+                append(if (english) "RESULT / INTERPRETATION: " else "ارزیابی: ").append(verdict)
+                append("\n└────────────────────────────")
             }
         }
 
