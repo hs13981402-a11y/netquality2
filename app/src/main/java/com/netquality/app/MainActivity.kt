@@ -237,7 +237,7 @@ class MainActivity : AppCompatActivity() {
         cbAutoIperfServer = findViewById(R.id.cbAutoIperfServer)
         val iperfPrefs = getSharedPreferences("netq", MODE_PRIVATE)
         etIperfHost.setText(iperfPrefs.getString("iperf_host", "speedtest.uztelecom.uz"))
-        etIperfPort.setText(iperfPrefs.getInt("iperf_port", 5200).toString())
+        etIperfPort.setText(iperfPrefs.getInt("iperf_port", 5201).toString())
         cbAutoIperfServer.isChecked = iperfPrefs.getBoolean("iperf_auto", true)
         cbAutoIperfServer.setOnCheckedChangeListener { _, checked ->
             iperfPrefs.edit().putBoolean("iperf_auto", checked).apply()
@@ -732,7 +732,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (manualIperfServers.isEmpty()) {
             val host = prefs.getString("iperf_host", "speedtest.uninet.az") ?: "speedtest.uninet.az"
-            val port = prefs.getInt("iperf_port", 5200).coerceIn(1, 65535)
+            val port = prefs.getInt("iperf_port", 5201).coerceIn(1, 65535)
             manualIperfServers.add(ManualIperfServer("My first server", host, port))
             persistManualIperfServers()
         }
