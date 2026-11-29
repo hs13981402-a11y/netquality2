@@ -550,6 +550,58 @@
                     android:layout_marginTop="10dp"
                     android:indeterminate="true"
                     android:visibility="gone" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/panel_card">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="بررسی اختصاصی اتصال اندروید (Captive Portal)"
+                        android:textColor="#17324D"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="این آزمون دو نشانی رایج بررسی اینترنت اندروید را کنترل می‌کند؛ پاسخ مورد انتظار هر دو 204 است."
+                        android:textColor="#607080"
+                        android:textSize="12sp" />
+                    <Button
+                        android:id="@+id/btnAndroidConnectivityCheck"
+                        android:layout_width="match_parent"
+                        android:layout_height="52dp"
+                        android:layout_marginTop="10dp"
+                        android:text="شروع تست اتصال اندروید"
+                        android:backgroundTint="#087F8C"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold" />
+                    <ProgressBar
+                        android:id="@+id/androidConnectivityProgress"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:indeterminate="true"
+                        android:visibility="gone" />
+                    <TextView
+                        android:id="@+id/tvAndroidConnectivityResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:padding="14dp"
+                        android:background="@drawable/report_card"
+                        android:text="نتیجه تست اندروید پس از اجرا اینجا نمایش داده می‌شود."
+                        android:textColor="#243B53"
+                        android:textSize="13sp"
+                        android:lineSpacingExtra="5dp"
+                        android:textIsSelectable="true" />
+                </LinearLayout>
+
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
