@@ -46,6 +46,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetAddress
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -113,6 +117,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbSpeedTest: CheckBox
     private lateinit var tvFilterResult: TextView
     private lateinit var filterProgress: ProgressBar
+    private lateinit var btnAndroidConnectivityCheck: Button
+    private lateinit var androidConnectivityProgress: ProgressBar
+    private lateinit var tvAndroidConnectivityResult: TextView
     private lateinit var btnFilterCheck: Button
     private lateinit var panelDns: View
     private lateinit var panelPacketLoss: View
@@ -212,6 +219,9 @@ class MainActivity : AppCompatActivity() {
         cbSpeedTest = findViewById(R.id.cbSpeedTest)
         tvFilterResult = findViewById(R.id.tvFilterResult)
         filterProgress = findViewById(R.id.filterProgress)
+        btnAndroidConnectivityCheck = findViewById(R.id.btnAndroidConnectivityCheck)
+        androidConnectivityProgress = findViewById(R.id.androidConnectivityProgress)
+        tvAndroidConnectivityResult = findViewById(R.id.tvAndroidConnectivityResult)
         btnFilterCheck = findViewById(R.id.btnFilterCheck)
         panelDns = findViewById(R.id.panelDns)
         panelPacketLoss = findViewById(R.id.panelPacketLoss)
@@ -291,6 +301,7 @@ class MainActivity : AppCompatActivity() {
             share("گزارش بررسی دسترسی\nزمان: $stamp\n\n${tvFilterResult.text}")
         }
         btnFilterCheck.setOnClickListener { checkFilterAccess() }
+        btnAndroidConnectivityCheck.setOnClickListener { runAndroidConnectivityCheck() }
         findViewById<Button>(R.id.tabChart).setOnClickListener { showPanel(3) }
 
         btnStart.setOnClickListener { runTest() }
@@ -462,6 +473,10 @@ class MainActivity : AppCompatActivity() {
                 "یا دامنه دلخواه مثل example.com" to "Or enter a domain, e.g. example.com",
                 "اپراتوری که همین حالا به اینترنت آن متصل هستید" to "Current internet provider",
                 "شروع بررسی دسترسی" to "Start access check",
+                "بررسی اختصاصی اتصال اندروید (Captive Portal)" to "Android connectivity check (Captive Portal)",
+                "این آزمون دو نشانی رایج بررسی اینترنت اندروید را کنترل می‌کند؛ پاسخ مورد انتظار هر دو 204 است." to "Checks two common Android connectivity endpoints; the expected response is HTTP 204.",
+                "شروع تست اتصال اندروید" to "Run Android connectivity check",
+                "نتیجه تست اندروید پس از اجرا اینجا نمایش داده می‌شود." to "Android connectivity results will appear here.",
                 "نام‌گذاری و مقایسه تست‌ها" to "Name and compare tests",
                 "انتخاب و مقایسه تست‌ها" to "Select and compare tests",
                 "اشتراک‌گذاری گزارش بررسی" to "Share diagnostic report",
@@ -1192,6 +1207,144 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+
+    private fun runAndroidConnectivityCheck() {
+        if (androidConnectivityProgress.visibility == View.VISIBLE) return
+        btnAndroidConnectivityCheck.isEnabled = false
+        androidConnectivityProgress.visibility = View.VISIBLE
+        tvAndroidConnectivityResult.text = if (isEnglishUi()) {
+            "Running Android connectivity probes..."
+        } else {
+            "در حال اجرای تست‌های تشخیص اتصال اندروید..."
+        }
+        lifecycleScope.launch {
+            try {
+                val english = isEnglishUi()
+                val probes = listOf(
+                    Triple(
+                        if (english) "Android connectivitycheck (HTTP)" else "تست connectivitycheck اندروید (HTTP)",
+                        "http://connectivitycheck.gstatic.com/generate_204",
+                        english
+                    ),
+                    Triple(
+                        if (english) "Google generate_204 (HTTPS)" else "تست Google generate_204 (HTTPS)",
+                        "https://www.google.com/generate_204",
+                        english
+                    )
+                )
+                val reports = probes.map { (label, endpoint, lang) ->
+                    probeAndroidConnectivity(label, endpoint, lang)
+                }
+                tvAndroidConnectivityResult.text = buildString {
+                    append(if (english) "ANDROID CONNECTIVITY REPORT\\n" else "گزارش تست اتصال اندروید\\n")
+                    append("================================\\n")
+                    reports.forEachIndexed { index, report ->
+                        if (index > 0) append("\\n--------------------------------\\n")
+                        append(report)
+                    }
+                    append(if (english) {
+                        "\\n\\nNote: HTTP 204 is the expected validation response. HTTP 200 is a successful HTTP response, but it does not match this probe's expected result. DNS time may be affected by the device's DNS cache."
+                    } else {
+                        "\\n\\nنکته: پاسخ مورد انتظار این تست HTTP 204 است. کد 200 از نظر HTTP موفق است، اما با پاسخ مورد انتظار این Probe یکسان نیست. زمان DNS ممکن است تحت تأثیر Cache سیستم‌عامل باشد."
+                    })
+                }
+            } catch (e: Exception) {
+                tvAndroidConnectivityResult.text = (if (isEnglishUi()) "Test failed: " else "خطا در اجرای تست: ") +
+                    (e.message ?: e.javaClass.simpleName)
+            } finally {
+                androidConnectivityProgress.visibility = View.GONE
+                btnAndroidConnectivityCheck.isEnabled = true
+            }
+        }
+    }
+
+    private suspend fun probeAndroidConnectivity(label: String, endpoint: String, english: Boolean): String =
+        withContext(Dispatchers.IO) {
+            val url = URL(endpoint)
+            val host = url.host
+            val port = if (url.protocol.equals("https", true)) 443 else 80
+            var addresses = emptyList<String>()
+            var dnsMs: Long? = null
+            var dnsError: String? = null
+            try {
+                val started = System.nanoTime()
+                addresses = InetAddress.getAllByName(host).map { it.hostAddress ?: it.hostName }.distinct()
+                dnsMs = (System.nanoTime() - started) / 1_000_000
+            } catch (e: Exception) {
+                dnsError = e.message ?: e.javaClass.simpleName
+            }
+
+            var tcpMs: Long? = null
+            var tcpError: String? = null
+            if (addresses.isNotEmpty()) {
+                try {
+                    val address = InetAddress.getAllByName(host).first()
+                    val started = System.nanoTime()
+                    Socket().use { socket ->
+                        socket.connect(InetSocketAddress(address, port), 5000)
+                    }
+                    tcpMs = (System.nanoTime() - started) / 1_000_000
+                } catch (e: Exception) {
+                    tcpError = e.message ?: e.javaClass.simpleName
+                }
+            }
+
+            var httpCode: Int? = null
+            var responseMs: Long? = null
+            var location: String? = null
+            var contentType: String? = null
+            var httpError: String? = null
+            var connection: HttpURLConnection? = null
+            try {
+                val started = System.nanoTime()
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    instanceFollowRedirects = false
+                    useCaches = false
+                    requestMethod = "GET"
+                    setRequestProperty("Cache-Control", "no-cache")
+                    setRequestProperty("Pragma", "no-cache")
+                    setRequestProperty("User-Agent", "NetQuality-Android-ConnectivityCheck")
+                }
+                httpCode = connection.responseCode
+                responseMs = (System.nanoTime() - started) / 1_000_000
+                location = connection.getHeaderField("Location")
+                contentType = connection.contentType
+            } catch (e: Exception) {
+                httpError = e.message ?: e.javaClass.simpleName
+            } finally {
+                connection?.disconnect()
+            }
+
+            val expected = httpCode == 204
+            val verdict = when {
+                expected -> if (english) "PASS — expected HTTP 204 received" else "موفق — پاسخ مورد انتظار 204 دریافت شد"
+                httpCode == 200 -> if (english) "HTTP succeeded, but 200 is not the expected 204" else "درخواست HTTP موفق است، اما 200 پاسخ مورد انتظار 204 نیست"
+                httpCode != null && httpCode in 300..399 -> if (english) "Redirect detected; captive portal or redirection may be present" else "Redirect شناسایی شد؛ احتمال صفحه ورود یا تغییر مسیر وجود دارد"
+                httpCode != null -> if (english) "Unexpected HTTP status" else "کد HTTP غیرمنتظره"
+                else -> if (english) "No HTTP response" else "پاسخ HTTP دریافت نشد"
+            }
+            buildString {
+                append(label).append("\\n")
+                append(endpoint).append("\\n")
+                append(if (english) "Host: " else "هاست: ").append(host).append("\\n")
+                append(if (english) "Resolved IP: " else "IPهای Resolve شده: ")
+                    .append(addresses.joinToString(", ").ifBlank { if (english) "failed" else "ناموفق" }).append("\\n")
+                append(if (english) "DNS time: " else "زمان DNS: ")
+                    .append(dnsMs?.let { "$it ms" } ?: (dnsError ?: if (english) "failed" else "ناموفق")).append("\\n")
+                append(if (english) "TCP connect: " else "اتصال TCP: ")
+                    .append(tcpMs?.let { "OK ($it ms)" } ?: (tcpError ?: if (english) "not tested" else "انجام نشد")).append("\\n")
+                append(if (english) "HTTP status: " else "کد وضعیت HTTP: ")
+                    .append(httpCode?.toString() ?: (httpError ?: if (english) "no response" else "بدون پاسخ")).append("\\n")
+                append(if (english) "Response time: " else "زمان پاسخ: ")
+                    .append(responseMs?.let { "$it ms" } ?: "—").append("\\n")
+                if (!location.isNullOrBlank()) append("Location: ").append(location).append("\\n")
+                if (!contentType.isNullOrBlank()) append("Content-Type: ").append(contentType).append("\\n")
+                append(if (english) "Assessment: " else "ارزیابی: ").append(verdict)
+            }
+        }
 
     private fun compareFilterTests() {
         val prefs = getSharedPreferences("netq", MODE_PRIVATE)
