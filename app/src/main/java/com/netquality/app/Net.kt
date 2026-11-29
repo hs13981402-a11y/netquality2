@@ -341,10 +341,19 @@ object Net {
     )
 
     fun iperfUdpTest(context: android.content.Context, host: String, port: Int, bitrate: String, durationSeconds: Int = 10): IperfUdpResult {
+        require(host.isNotBlank()) { "آدرس سرور خالی است." }
+        require(port in 1..65535) { "پورت سرور معتبر نیست." }
+        require(durationSeconds in 5..60) { "مدت آزمون باید بین ۵ تا ۶۰ ثانیه باشد." }
+        require(Regex("^[0-9]+(?:[KMG])?$", RegexOption.IGNORE_CASE).matches(bitrate)) {
+            "نرخ UDP را مانند 1M یا 500K وارد کنید."
+        }
+        if (!android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
+            throw IllegalStateException("موتور iperf3 این نسخه فقط برای Android ARM64 (arm64-v8a) بسته‌بندی شده است.")
+        }
         val executable = java.io.File(context.filesDir, "iperf3")
-        if (!executable.exists()) {
+        if (!executable.exists() || executable.length() < 100_000L) {
             context.assets.open("iperf3-arm64").use { input ->
-                executable.outputStream().use { output -> input.copyTo(output) }
+                java.io.FileOutputStream(executable).use { output -> input.copyTo(output) }
             }
         }
         if (!executable.setExecutable(true, false) && !executable.canExecute()) {
@@ -355,26 +364,52 @@ object Net {
             executable.absolutePath, "-c", host, "-p", port.toString(),
             "-u", "-b", bitrate, "-l", "1200", "-t", durationSeconds.toString(), "-J"
         ).redirectErrorStream(true).redirectOutput(outputFile).start()
-        if (!process.waitFor((durationSeconds + 25).toLong(), java.util.concurrent.TimeUnit.SECONDS)) {
-            process.destroyForcibly()
-            throw IllegalStateException("زمان آزمون iperf3 به پایان رسید.")
+        if (!process.waitFor((durationSeconds + 30).toLong(), java.util.concurrent.TimeUnit.SECONDS)) {
+            process.destroy()
+            if (!process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly()
+            outputFile.delete()
+            throw IllegalStateException("زمان آزمون iperf3 به پایان رسید؛ سرور یا مسیر UDP پاسخ کامل نداد.")
         }
-        val output = outputFile.readText()
-        outputFile.delete()
+        val output = try { outputFile.readText() } finally { outputFile.delete() }
+        val jsonStart = output.indexOf('{')
+        val jsonEnd = output.lastIndexOf('}')
+        if (jsonStart < 0 || jsonEnd <= jsonStart) {
+            throw IllegalStateException(
+                "پاسخ JSON معتبر از iperf3 دریافت نشد. خروجی ابزار: " +
+                    output.takeLast(900).ifBlank { "بدون خروجی؛ احتمال ناسازگاری موتور یا بسته بودن پورت سرور." }
+            )
+        }
+        val json = try {
+            org.json.JSONObject(output.substring(jsonStart, jsonEnd + 1))
+        } catch (e: Exception) {
+            throw IllegalStateException("خروجی JSON سرور قابل خواندن نیست: " + (e.message ?: "JSON error"))
+        }
+        val rootError = json.optString("error").takeIf { it.isNotBlank() }
+        if (rootError != null) throw IllegalStateException("iperf3: $rootError")
         if (process.exitValue() != 0) {
-            throw IllegalStateException(output.takeLast(700).ifBlank { "اتصال به سرور iperf3 برقرار نشد." })
+            throw IllegalStateException("iperf3 با کد ${process.exitValue()} متوقف شد: " + output.takeLast(700))
         }
-        val json = org.json.JSONObject(output)
-        val end = json.optJSONObject("end") ?: throw IllegalStateException("خروجی سرور iperf3 ناقص است.")
-        val summary = end.optJSONObject("sum") ?: end.optJSONObject("sum_received")
-            ?: end.optJSONObject("sum_sent") ?: throw IllegalStateException("آمار UDP در خروجی موجود نیست.")
+        val end = json.optJSONObject("end")
+            ?: throw IllegalStateException("آزمون اجرا شد، اما بخش آمار نهایی در پاسخ iperf3 وجود ندارد.")
+        // Prefer receiver-side statistics; sender totals alone cannot establish packet loss.
+        val summary = end.optJSONObject("sum_received")
+            ?: end.optJSONObject("sum")
+            ?: end.optJSONObject("sum_sent")
+            ?: throw IllegalStateException("آمار نهایی UDP در خروجی iperf3 وجود ندارد.")
         val sent = summary.optLong("packets", 0L)
-        val lost = summary.optLong("lost_packets", 0L)
-        val loss = summary.optDouble("lost_percent", if (sent > 0) lost * 100.0 / sent else 0.0)
+        val lost = summary.optLong("lost_packets", -1L)
+        val hasLossPercent = summary.has("lost_percent")
+        if (sent <= 0L) {
+            throw IllegalStateException("هیچ دیتاگرام UDP در آمار نهایی ثبت نشده است؛ سرور یا پورت UDP داده پاسخ نداده.")
+        }
+        if (lost < 0L && !hasLossPercent) {
+            throw IllegalStateException("سرور آمار سمت گیرنده و Packet Loss را برنگرداند؛ نتیجه قابل اندازه‌گیری نیست.")
+        }
+        val loss = if (hasLossPercent) summary.optDouble("lost_percent", 0.0)
+            else lost.coerceAtLeast(0L) * 100.0 / sent
         val jitter = summary.optDouble("jitter_ms", 0.0)
         val mbps = summary.optDouble("bits_per_second", 0.0) / 1_000_000.0
-        if (sent <= 0) throw IllegalStateException("سرور آمار بسته‌های UDP را برنگرداند.")
-        return IperfUdpResult(host, port, bitrate, sent, lost, loss, jitter, mbps)
+        return IperfUdpResult(host, port, bitrate, sent, lost.coerceAtLeast(0L), loss, jitter, mbps)
     }
 
     /** Measures UDP/53 DNS request-response success, RTT and jitter (not arbitrary UDP payload loss). */

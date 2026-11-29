@@ -127,6 +127,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvUploadLossResult: TextView
     private lateinit var etIperfHost: EditText
     private lateinit var etIperfPort: EditText
+    private lateinit var etIperfBitrate: EditText
+    private lateinit var etIperfDuration: EditText
     private lateinit var cbAutoIperfServer: CheckBox
     private lateinit var spManualIperfServer: Spinner
     private lateinit var manualIperfActions: LinearLayout
@@ -151,6 +153,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rbTcp: RadioButton
     private lateinit var btnPlot: Button
     private lateinit var tvPlotInfo: TextView
+    private lateinit var tvPlotPublicIp: TextView
     private lateinit var tvTable: TextView
     private lateinit var graph: GraphView
     private lateinit var graphLarge: GraphView
@@ -229,6 +232,8 @@ class MainActivity : AppCompatActivity() {
         tvUploadLossResult = findViewById(R.id.tvUploadLossResult)
         etIperfHost = findViewById(R.id.etIperfHost)
         etIperfPort = findViewById(R.id.etIperfPort)
+        etIperfBitrate = findViewById(R.id.etIperfBitrate)
+        etIperfDuration = findViewById(R.id.etIperfDuration)
         cbAutoIperfServer = findViewById(R.id.cbAutoIperfServer)
         val iperfPrefs = getSharedPreferences("netq", MODE_PRIVATE)
         etIperfHost.setText(iperfPrefs.getString("iperf_host", "speedtest.uztelecom.uz"))
@@ -261,6 +266,7 @@ class MainActivity : AppCompatActivity() {
         rbTcp = findViewById(R.id.rbTcp)
         btnPlot = findViewById(R.id.btnPlot)
         tvPlotInfo = findViewById(R.id.tvPlotInfo)
+        tvPlotPublicIp = findViewById(R.id.tvPlotPublicIp)
         tvTable = findViewById(R.id.tvTable)
         graph = findViewById(R.id.graph)
         graphLarge = findViewById(R.id.graphLarge)
@@ -607,12 +613,12 @@ class MainActivity : AppCompatActivity() {
         val reportIds = intArrayOf(
             R.id.tvStatus, R.id.tvLog, R.id.tvFilterResult, R.id.tvDnsLookupResult,
             R.id.tvUdpLossResult, R.id.tvUploadLossResult, R.id.tvAndroidConnectivityResult,
-            R.id.tvTable, R.id.tvPlotInfo
+            R.id.tvTable, R.id.tvPlotInfo, R.id.tvPlotPublicIp
         )
         reportIds.forEach { id ->
             findViewById<TextView>(id)?.apply {
                 setTextColor(text)
-                textSize = if (id == R.id.tvPlotInfo) 13f else 13.5f
+                textSize = when (id) { R.id.tvPlotInfo -> 13.5f; R.id.tvPlotPublicIp -> 15f; else -> 13.5f }
                 setLineSpacing(dp(5).toFloat(), 1.08f)
                 setPadding(dp(15), dp(14), dp(15), dp(14))
                 minHeight = dp(58)
@@ -622,6 +628,12 @@ class MainActivity : AppCompatActivity() {
                     setStroke(dp(1), stroke)
                 }
                 elevation = dp(1).toFloat()
+                if (id == R.id.tvPlotPublicIp) {
+                    setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD))
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    textDirection = View.TEXT_DIRECTION_LTR
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR
+                }
                 if (id == R.id.tvTable) {
                     typeface = Typeface.MONOSPACE
                     textSize = 10f
@@ -878,11 +890,6 @@ class MainActivity : AppCompatActivity() {
 
         val errors = ArrayList<String>()
         for (server in publicIperfServers) {
-            val tcp = withContext(Dispatchers.IO) { Net.tcpOnce(server.host, server.port, 2200) }
-            if (tcp == null) {
-                errors.add("${server.location} (${server.host}:${server.port}): پورت TCP در دسترس نیست")
-                continue
-            }
             try {
                 val result = withContext(Dispatchers.IO) {
                     Net.iperfUdpTest(this@MainActivity, server.host, server.port, bitrate, durationSeconds)
@@ -940,7 +947,9 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val publicIp = fetchPublicIp()
-                val result = runIperfUdpWithFallback("1M", 10)
+                val bitrate = etIperfBitrate.text.toString().trim().ifBlank { "1M" }
+                val duration = etIperfDuration.text.toString().toIntOrNull()?.coerceIn(5, 60) ?: 10
+                val result = runIperfUdpWithFallback(bitrate, duration)
                 tvUdpLossResult.text = formatIperfUdpReport(publicIp, result, "UDP • آزمون کیفیت")
             } catch (e: Exception) {
                 tvUdpLossResult.text = buildString {
@@ -960,7 +969,8 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val publicIp = fetchPublicIp()
-                val result = runIperfUdpWithFallback("10M", 15)
+                val duration = etIperfDuration.text.toString().toIntOrNull()?.coerceIn(5, 60) ?: 10
+                val result = runIperfUdpWithFallback("10M", duration)
                 tvUploadLossResult.text = formatIperfUdpReport(publicIp, result, "UDP • آزمون زیر بار آپلود")
             } catch (e: Exception) {
                 tvUploadLossResult.text = buildString {
@@ -1284,18 +1294,18 @@ class MainActivity : AppCompatActivity() {
                     probeAndroidConnectivity(label, endpoint, lang)
                 }
                 tvAndroidConnectivityResult.text = buildString {
-                    append(if (english) "ANDROID CONNECTIVITY REPORT\\n" else "گزارش تست اتصال اندروید\\n")
+                    append(if (english) "ANDROID CONNECTIVITY REPORT\n" else "گزارش تست اتصال اندروید\n")
                     append(if (english) "PUBLIC IP (WAN): " else "IP عمومی (WAN): ").append(publicIp).append("\n")
                     append(if (english) "TEST RESULTS\n\n" else "نتایج آزمون‌ها\n\n")
-                    append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n")
+                    append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
                     reports.forEachIndexed { index, report ->
-                        if (index > 0) append("\\n--------------------------------\\n")
+                        if (index > 0) append("\n--------------------------------\n")
                         append(report)
                     }
                     append(if (english) {
-                        "\\n\\nNote: HTTP 204 is the expected validation response. HTTP 200 is a successful HTTP response, but it does not match this probe's expected result. DNS time may be affected by the device's DNS cache."
+                        "\n\nNote: HTTP 204 is the expected validation response. HTTP 200 is a successful HTTP response, but it does not match this probe's expected result. DNS time may be affected by the device's DNS cache."
                     } else {
-                        "\\n\\nنکته: پاسخ مورد انتظار این تست HTTP 204 است. کد 200 از نظر HTTP موفق است، اما با پاسخ مورد انتظار این Probe یکسان نیست. زمان DNS ممکن است تحت تأثیر Cache سیستم‌عامل باشد."
+                        "\n\nنکته: پاسخ مورد انتظار این تست HTTP 204 است. کد 200 از نظر HTTP موفق است، اما با پاسخ مورد انتظار این Probe یکسان نیست. زمان DNS ممکن است تحت تأثیر Cache سیستم‌عامل باشد."
                     })
                 }
             } catch (e: Exception) {
@@ -1378,19 +1388,19 @@ class MainActivity : AppCompatActivity() {
             buildString {
                 append("┌─ ").append(label).append(" ─┐\n")
                 append(if (english) "Test URL: " else "نشانی آزمون: ").append(endpoint).append("\n")
-                append(if (english) "Host: " else "هاست: ").append(host).append("\\n")
+                append(if (english) "Host: " else "هاست: ").append(host).append("\n")
                 append(if (english) "Resolved IP: " else "IPهای Resolve شده: ")
-                    .append(addresses.joinToString(", ").ifBlank { if (english) "failed" else "ناموفق" }).append("\\n")
+                    .append(addresses.joinToString(", ").ifBlank { if (english) "failed" else "ناموفق" }).append("\n")
                 append(if (english) "DNS time: " else "زمان DNS: ")
-                    .append(dnsMs?.let { "$it ms" } ?: (dnsError ?: if (english) "failed" else "ناموفق")).append("\\n")
+                    .append(dnsMs?.let { "$it ms" } ?: (dnsError ?: if (english) "failed" else "ناموفق")).append("\n")
                 append(if (english) "TCP connect: " else "اتصال TCP: ")
-                    .append(tcpMs?.let { "OK ($it ms)" } ?: (tcpError ?: if (english) "not tested" else "انجام نشد")).append("\\n")
+                    .append(tcpMs?.let { "OK ($it ms)" } ?: (tcpError ?: if (english) "not tested" else "انجام نشد")).append("\n")
                 append(if (english) "HTTP status: " else "کد وضعیت HTTP: ")
-                    .append(httpCode?.toString() ?: (httpError ?: if (english) "no response" else "بدون پاسخ")).append("\\n")
+                    .append(httpCode?.toString() ?: (httpError ?: if (english) "no response" else "بدون پاسخ")).append("\n")
                 append(if (english) "Response time: " else "زمان پاسخ: ")
-                    .append(responseMs?.let { "$it ms" } ?: "—").append("\\n")
-                if (!location.isNullOrBlank()) append("Location: ").append(location).append("\\n")
-                if (!contentType.isNullOrBlank()) append("Content-Type: ").append(contentType).append("\\n")
+                    .append(responseMs?.let { "$it ms" } ?: "—").append("\n")
+                if (!location.isNullOrBlank()) append("Location: ").append(location).append("\n")
+                if (!contentType.isNullOrBlank()) append("Content-Type: ").append(contentType).append("\n")
                 append(if (english) "RESULT / INTERPRETATION: " else "ارزیابی: ").append(verdict)
                 append("\n└────────────────────────────")
             }
@@ -2058,16 +2068,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val report = buildString {
-            append("مقایسه کامل " + tests.size + " تست\\n")
-            names.forEachIndexed { i, name -> append((i + 1).toString() + ". " + name + "\\n") }
-            append("\\n")
+            append("مقایسه کامل " + tests.size + " تست\n")
+            names.forEachIndexed { i, name -> append((i + 1).toString() + ". " + name + "\n") }
+            append("\n")
             rows.groupBy { it.section }.forEach { (section, group) ->
-                append("【" + section + "】\\n")
+                append("【" + section + "】\n")
                 group.forEach { row ->
-                    append(row.label + "\\n")
-                    names.forEachIndexed { i, name -> append("  " + name + ": " + row.values[i] + "\\n") }
+                    append(row.label + "\n")
+                    names.forEachIndexed { i, name -> append("  " + name + ": " + row.values[i] + "\n") }
                 }
-                append("\\n")
+                append("\n")
             }
         }
         val scroll = ScrollView(this).apply {
@@ -2146,6 +2156,7 @@ class MainActivity : AppCompatActivity() {
         val tcp = rbTcp.isChecked
         val port = etPort.text.toString().trim().toIntOrNull() ?: 443
         btnPlot.text = "توقف"
+        tvPlotPublicIp.text = "🌐  IP عمومی (WAN) — در حال دریافت..."
         plotJob = lifecycleScope.launch {
             try {
                 if (tcp) runTcpPlot(host, port) else runIcmpPlot(host)
@@ -2162,6 +2173,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun runIcmpPlot(host: String) {
         tvPlotInfo.text = "⏳ در حال پیدا کردن مسیر و دریافت IP عمومی…"
         val publicIp = fetchPublicIp()
+        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp"
         tvTable.text = ""
         graph.data = emptyList()
         graphLarge.data = emptyList()
@@ -2213,6 +2225,7 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun runTcpPlot(host: String, port: Int) {
         val publicIp = fetchPublicIp()
+        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp"
         tvTable.text = ""
         graph.data = emptyList()
         graphLarge.data = emptyList()

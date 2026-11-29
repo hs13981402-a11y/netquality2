@@ -286,6 +286,21 @@
                     android:textColor="#172B43"
                     android:textColorHint="#8293A6"/>
 
+                <TextView
+                    android:id="@+id/tvPlotPublicIp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:padding="14dp"
+                    android:background="@drawable/report_card"
+                    android:text="🌐  IP عمومی (WAN) — پس از شروع آزمون نمایش داده می‌شود"
+                    android:textColor="#087F8C"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:gravity="center_vertical"
+                    android:textDirection="ltr"
+                    android:layoutDirection="ltr" />
+
                 <RadioGroup
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -380,8 +395,8 @@
                     android:gravity="start"
                     android:textColor="#17243A"
                     android:textIsSelectable="true"
-                    android:textSize="10sp"
-                    android:lineSpacingExtra="3dp"
+                    android:textSize="11sp"
+                    android:lineSpacingExtra="4dp"
                     android:fontFamily="monospace"
                     android:typeface="monospace"
                     android:padding="14dp"
@@ -788,17 +803,17 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:visibility="gone"
-            android:fillViewport="true">
+            android:fillViewport="true"
+            android:clipToPadding="false">
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:padding="16dp">
-
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Packet Loss Lab"
+                    android:text="آزمایشگاه عملکرد UDP"
                     android:textColor="#102A43"
                     android:textSize="22sp"
                     android:textStyle="bold" />
@@ -806,60 +821,10 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="آزمون‌های واقعی UDP با موتور iperf3؛ آمار افت بسته و Jitter از گزارش سرور دریافت می‌شود."
+                    android:text="آزمون مبتنی بر موتور واقعی iperf3؛ اندازه‌گیری نرخ ارسال، Packet Loss و Jitter با اتکا به آمار گیرنده"
                     android:textColor="#607080"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:text="سرور iperf3 (سرور باید از قبل در حالت Server فعال باشد)"
-                    android:textColor="#17324D"
-                    android:textStyle="bold"
-                    android:textSize="14sp" />
-                <CheckBox
-                    android:id="@+id/cbAutoIperfServer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:checked="true"
-                    android:text="انتخاب خودکار سرور رایگان و جایگزین در صورت قطعی"
-                    android:textColor="#17324D"
-                    android:textSize="14sp" />
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="در حالت خودکار، سرورها به‌ترتیب بررسی می‌شوند. برای استفاده از سرور خودتان، این گزینه را خاموش کنید."
-                    android:textColor="#607080"
-                    android:textSize="12sp" />
-                <EditText
-                    android:id="@+id/etIperfHost"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="آدرس IP یا دامنه سرور"
-                    android:singleLine="true"
-                    android:inputType="textUri"
-                    android:layoutDirection="ltr"
-                    android:textDirection="ltr"
-                    android:text="speedtest.uninet.az"
-                    android:background="@drawable/input_card"
-                    android:padding="12dp"
-                    android:textColor="#172B43" />
-                <EditText
-                    android:id="@+id/etIperfPort"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="پورت iperf3 (پیش‌فرض 5201)"
-                    android:singleLine="true"
-                    android:inputType="number"
-                    android:layoutDirection="ltr"
-                    android:textDirection="ltr"
-                    android:text="5201"
-                    android:background="@drawable/input_card"
-                    android:padding="12dp"
-                    android:textColor="#172B43" />
+                    android:textSize="13sp"
+                    android:lineSpacingExtra="3dp" />
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -870,37 +835,99 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="۱. Packet Loss در UDP"
-                        android:textColor="#17324D"
+                        android:text="۱. تنظیمات سرور iperf3"
+                        android:textColor="#087F8C"
                         android:textSize="17sp"
                         android:textStyle="bold" />
-                    <TextView
+                    <CheckBox
+                        android:id="@+id/cbAutoIperfServer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="5dp"
-                        android:text="ارسال جریان UDP با نرخ هدف 1 Mbps به سرور iperf3 و محاسبه Packet Loss واقعی از گزارش سمت سرور."
-                        android:textColor="#607080"
-                        android:textSize="12sp" />
-                    <Button
-                        android:id="@+id/btnUdpLoss"
-                        android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:layout_marginTop="10dp"
-                        android:text="اجرای تست UDP"
-                        android:textColor="#FFFFFF"
-                        android:backgroundTint="#17324D" />
-                    <TextView
-                        android:id="@+id/tvUdpLossResult"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:padding="12dp"
-                        android:background="@drawable/report_card"
-                        android:text="نتیجه تست UDP هنوز ثبت نشده است."
-                        android:textColor="#243B53"
+                        android:layout_marginTop="8dp"
+                        android:checked="true"
+                        android:text="انتخاب خودکار از فهرست سرورهای عمومی"
+                        android:textColor="#17324D"
                         android:textSize="14sp" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="در حالت دستی، سرور و پورت دلخواه خودت را اضافه و انتخاب کن. سرور باید iperf3 Server باشد؛ باز بودن TCP به‌تنهایی تضمین‌کننده عبور UDP نیست."
+                        android:textColor="#607080"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="3dp" />
+                    <EditText
+                        android:id="@+id/etIperfHost"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:hint="آدرس IP یا دامنه سرور"
+                        android:singleLine="true"
+                        android:inputType="textUri"
+                        android:layoutDirection="ltr"
+                        android:textDirection="ltr"
+                        android:text="speedtest.uninet.az"
+                        android:background="@drawable/input_card"
+                        android:padding="12dp"
+                        android:textColor="#172B43" />
+                    <EditText
+                        android:id="@+id/etIperfPort"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:hint="پورت کنترل iperf3 (معمولاً 5201)"
+                        android:singleLine="true"
+                        android:inputType="number"
+                        android:layoutDirection="ltr"
+                        android:textDirection="ltr"
+                        android:text="5201"
+                        android:background="@drawable/input_card"
+                        android:padding="12dp"
+                        android:textColor="#172B43" />
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+                        <EditText
+                            android:id="@+id/etIperfBitrate"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="6dp"
+                            android:hint="نرخ UDP (مثلاً 1M)"
+                            android:singleLine="true"
+                            android:inputType="text"
+                            android:layoutDirection="ltr"
+                            android:textDirection="ltr"
+                            android:text="1M"
+                            android:background="@drawable/input_card"
+                            android:padding="12dp"
+                            android:textColor="#172B43" />
+                        <EditText
+                            android:id="@+id/etIperfDuration"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="6dp"
+                            android:hint="مدت (۵ تا ۶۰ ثانیه)"
+                            android:singleLine="true"
+                            android:inputType="number"
+                            android:layoutDirection="ltr"
+                            android:textDirection="ltr"
+                            android:text="10"
+                            android:background="@drawable/input_card"
+                            android:padding="12dp"
+                            android:textColor="#172B43" />
+                    </LinearLayout>
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="7dp"
+                        android:text="برای اندازه‌گیری معتبر، پورت UDP داده نیز باید در سمت سرور و فایروال باز باشد."
+                        android:textColor="#8A5A00"
+                        android:textSize="12sp" />
                 </LinearLayout>
-
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -911,23 +938,67 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="۲. افت پروب UDP حین Upload"
-                        android:textColor="#17324D"
+                        android:text="۲. آزمون کیفیت UDP"
+                        android:textColor="#087F8C"
                         android:textSize="17sp"
                         android:textStyle="bold" />
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="5dp"
-                        android:text="ارسال جریان UDP از گوشی به سرور با نرخ هدف 10 Mbps؛ افت بسته‌های مسیر Upload مستقیماً از گزارش iperf3 خوانده می‌شود."
+                        android:text="جریان UDP با نرخ قابل تنظیم ارسال می‌شود. Packet Loss و Jitter فقط در صورت دریافت آمار معتبر سمت گیرنده گزارش خواهند شد."
                         android:textColor="#607080"
-                        android:textSize="12sp" />
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="3dp" />
+                    <Button
+                        android:id="@+id/btnUdpLoss"
+                        android:layout_width="match_parent"
+                        android:layout_height="52dp"
+                        android:layout_marginTop="12dp"
+                        android:text="شروع آزمون UDP"
+                        android:textColor="#FFFFFF"
+                        android:backgroundTint="#087F8C" />
+                    <TextView
+                        android:id="@+id/tvUdpLossResult"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:padding="14dp"
+                        android:background="@drawable/report_card"
+                        android:text="نتیجه آزمون هنوز ثبت نشده است."
+                        android:textColor="#243B53"
+                        android:textSize="14sp"
+                        android:lineSpacingExtra="4dp"
+                        android:textIsSelectable="true" />
+                </LinearLayout>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/panel_card">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="۳. کیفیت UDP هنگام بارگذاری"
+                        android:textColor="#087F8C"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="5dp"
+                        android:text="آزمون با نرخ هدف 10 Mbps اجرا می‌شود تا افت بسته و Jitter در زمان ایجاد بار Upload بررسی شود."
+                        android:textColor="#607080"
+                        android:textSize="12sp"
+                        android:lineSpacingExtra="3dp" />
                     <Button
                         android:id="@+id/btnUploadLoss"
                         android:layout_width="match_parent"
-                        android:layout_height="50dp"
-                        android:layout_marginTop="10dp"
-                        android:text="اجرای تست UDP زیر بار آپلود"
+                        android:layout_height="52dp"
+                        android:layout_marginTop="12dp"
+                        android:text="شروع آزمون UDP زیر بار Upload"
                         android:textColor="#FFFFFF"
                         android:backgroundTint="#0E9F9A" />
                     <TextView
@@ -935,15 +1006,25 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:padding="12dp"
+                        android:padding="14dp"
                         android:background="@drawable/report_card"
-                        android:text="نتیجه تست زیر بار آپلود هنوز ثبت نشده است."
+                        android:text="نتیجه آزمون زیر بار هنوز ثبت نشده است."
                         android:textColor="#243B53"
-                        android:textSize="14sp" />
+                        android:textSize="14sp"
+                        android:lineSpacingExtra="4dp"
+                        android:textIsSelectable="true" />
                 </LinearLayout>
-
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="تفسیر نتایج: خطای اتصال یا نبود آمار سرور، Packet Loss محسوب نمی‌شود. برای سنجش دقیق، نسخه iperf3 سرور و باز بودن پورت‌های TCP/UDP باید بررسی شود."
+                    android:textColor="#607080"
+                    android:textSize="12sp"
+                    android:padding="10dp" />
             </LinearLayout>
-        </ScrollView>        <!-- ───────── پنل تنظیمات ───────── -->
+        </ScrollView>
+        <!-- ───────── پنل تنظیمات ───────── -->
         <ScrollView
             android:id="@+id/panelSettings"
             android:layout_width="match_parent"
