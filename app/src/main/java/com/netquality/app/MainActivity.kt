@@ -1509,8 +1509,9 @@ class MainActivity : AppCompatActivity() {
                 // ۱) اطلاعات اتصال
                 val publicIp = fetchPublicIp()
                 val ni = withContext(Dispatchers.IO) { readNetInfo() }
+                val publicIp = fetchPublicIp()
                 info = ni
-                val sb = StringBuilder("📶 اتصال\nنوع: ${ni.type}")
+                val sb = StringBuilder("📶 اتصال\nنوع: ${ni.type}\nIP عمومی (WAN): $publicIp")
                 if (ni.ssid.isNotEmpty()) sb.append("\nشبکه: ${ni.ssid}")
                 ni.rssi?.let { sb.append("\nقدرت سیگنال: $it dBm (${rssiLabel(it)})") }
                 ni.freq?.let { sb.append("\nفرکانس: $it MHz، کانال ${channel(it)}") }
