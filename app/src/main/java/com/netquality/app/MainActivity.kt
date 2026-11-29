@@ -914,8 +914,9 @@ class MainActivity : AppCompatActivity() {
         tvUdpLossResult.text = "آزمون واقعی iperf3 UDP با نرخ 1 Mbps در حال اجراست..."
         lifecycleScope.launch {
             try {
+                val publicIp = fetchPublicIp()
                 val result = runIperfUdpWithFallback("1M", 10)
-                tvUdpLossResult.text = "سرور: ${result.host}:${result.port}\nنرخ هدف: ${result.bitrate}\nبسته‌های گزارش‌شده: ${result.sentPackets}\nبسته‌های ازدست‌رفته: ${result.lostPackets}\nPacket Loss: ${"%.2f".format(Locale.US, result.lossPercent)}%\nJitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\nنرخ واقعی: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps"
+                tvUdpLossResult.text = "IP عمومی (WAN): $publicIp\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\nسرور: ${result.host}:${result.port}\nنرخ هدف: ${result.bitrate}\nبسته‌های گزارش‌شده: ${result.sentPackets}\nبسته‌های ازدست‌رفته: ${result.lostPackets}\nPacket Loss: ${"%.2f".format(Locale.US, result.lossPercent)}%\nJitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\nنرخ واقعی: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps"
             } catch (e: Exception) {
                 tvUdpLossResult.text = if (cbAutoIperfServer.isChecked) {
                     try {
@@ -932,9 +933,10 @@ class MainActivity : AppCompatActivity() {
     private fun runUploadUdpLoss() {
         val button = findViewById<Button>(R.id.btnUploadLoss)
         button.isEnabled = false
-        tvUploadLossResult.text = "آزمون UDP Upload با نرخ هدف 10 Mbps در حال اجراست..."
+        tvUploadLossResult.text = "IP عمومی (WAN): $publicIp\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\nآزمون UDP Upload با نرخ هدف 10 Mbps در حال اجراست..."
         lifecycleScope.launch {
             try {
+                val publicIp = fetchPublicIp()
                 val result = runIperfUdpWithFallback("10M", 15)
                 tvUploadLossResult.text = "آزمون UDP Upload به سرور ${result.host}:${result.port}\nنرخ هدف ارسال: ${result.bitrate}\nبسته‌های ارسالی/گزارش‌شده: ${result.sentPackets}\nبسته‌های ازدست‌رفته: ${result.lostPackets}\nPacket Loss در مسیر Upload: ${"%.2f".format(Locale.US, result.lossPercent)}%\nJitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\nنرخ دریافت‌شده در سرور: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n\nاین آزمون افت بسته‌های UDP ارسالی از گوشی به سرور را می‌سنجد؛ آزمون اشباع هم‌زمان TCP نیست."
             } catch (e: Exception) {
@@ -976,6 +978,7 @@ class MainActivity : AppCompatActivity() {
         renderProgress()
         lifecycleScope.launch {
             try {
+                val publicIp = fetchPublicIp()
                 setStep("DNS سیستم", "در حال اجرا")
                 val dnsMs = withContext(Dispatchers.IO) { try { val t = System.nanoTime(); InetAddress.getAllByName(domain); (System.nanoTime() - t) / 1_000_000 } catch (_: Exception) { null } }
                 setStep("DNS سیستم", if (dnsMs != null) "موفق" else "ناموفق")
@@ -1015,7 +1018,7 @@ class MainActivity : AppCompatActivity() {
                     else -> "نتیجه نامشخص؛ شواهد کافی برای اعلام فیلترینگ قطعی وجود ندارد"
                 }
                 val report = buildString {
-                    append("گزارش مرحله‌ای دسترسی\nدامنه: $domain\nنتیجه: $verdict\n\nوضعیت آزمون‌ها:\n")
+                    append("گزارش بررسی دسترسی\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\nدامنه: $domain\\nIP عمومی (WAN): $publicIp\\n\\nجمع‌بندی: $verdict\\n\\nوضعیت مراحل بررسی:\\n")
                     steps.forEach { (name, status) -> append((if (status == "موفق") "✓" else if (status == "ناموفق") "✕" else "—") + "  $name: $status\n") }
                     append("\nDNS سیستم: ").append(dnsMs?.let { "موفق ($it ms)" } ?: "ناموفق").append("\n")
                     append("DNS 1.1.1.1: ").append(dnsCf?.let { if (it >= 0) "موفق ($it ms)" else "پاسخ نامعتبر" } ?: "بدون پاسخ").append("\n")
@@ -1162,12 +1165,13 @@ class MainActivity : AppCompatActivity() {
         tvDnsLookupResult.text = "در حال دریافت رکوردهای دامنه $domain از DNS $server ..."
         dnsJob = lifecycleScope.launch {
             try {
+                val publicIp = fetchPublicIp()
                 val recordTypes = DnsLookup.supportedTypes().filter { it != "ANY" }
                 val initialRecords = coroutineScope {
                     recordTypes.map { type -> async(Dispatchers.IO) { type to DnsLookup.query(server, domain, type) } }.map { it.await() }
                 }
                 val recordsText = buildString {
-                    append("رکوردهای دامنه: $domain\nDNS Server: $server:53\n\n")
+                    append("گزارش بررسی DNS\\nدامنه: $domain\\nIP عمومی (WAN): $publicIp\\nDNS Server: $server:53\\n\\n")
                     initialRecords.forEach { (type, result) ->
                         append("━━ رکورد $type ━━\n")
                         if (result.answers.isEmpty()) {
@@ -1209,6 +1213,30 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+    private var publicIpCache: String? = null
+    private var publicIpCacheTime = 0L
+
+    private suspend fun fetchPublicIp(): String = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (!publicIpCache.isNullOrBlank() && now - publicIpCacheTime < 60_000L) return@withContext publicIpCache!!
+        for (provider in listOf("https://api.ipify.org", "https://checkip.amazonaws.com")) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(provider).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000; readTimeout = 4000; requestMethod = "GET"
+                    setRequestProperty("Cache-Control", "no-cache")
+                }
+                val value = conn.inputStream.bufferedReader().use { it.readText() }.trim()
+                if (value.matches(Regex("[0-9a-fA-F:.]{3,45}"))) {
+                    publicIpCache = value; publicIpCacheTime = now
+                    return@withContext value
+                }
+            } catch (_: Exception) {
+            } finally { conn?.disconnect() }
+        }
+        publicIpCache ?: "دریافت نشد"
+    }
+
     private fun runAndroidConnectivityCheck() {
         if (androidConnectivityProgress.visibility == View.VISIBLE) return
         btnAndroidConnectivityCheck.isEnabled = false
@@ -1233,12 +1261,15 @@ class MainActivity : AppCompatActivity() {
                         english
                     )
                 )
+                val publicIp = fetchPublicIp()
                 val reports = probes.map { (label, endpoint, lang) ->
                     probeAndroidConnectivity(label, endpoint, lang)
                 }
                 tvAndroidConnectivityResult.text = buildString {
                     append(if (english) "ANDROID CONNECTIVITY REPORT\\n" else "گزارش تست اتصال اندروید\\n")
-                    append("================================\\n")
+                    append(if (english) "PUBLIC IP (WAN): " else "IP عمومی (WAN): ").append(publicIp).append("\\n")
+                    append(if (english) "TEST RESULTS\\n\\n" else "نتایج آزمون‌ها\\n\\n")
+                    append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n")
                     reports.forEachIndexed { index, report ->
                         if (index > 0) append("\\n--------------------------------\\n")
                         append(report)
@@ -1327,8 +1358,8 @@ class MainActivity : AppCompatActivity() {
                 else -> if (english) "No HTTP response" else "پاسخ HTTP دریافت نشد"
             }
             buildString {
-                append(label).append("\\n")
-                append(endpoint).append("\\n")
+                append("┌─ ").append(label).append(" ─┐\\n")
+                append(if (english) "Test URL: " else "نشانی آزمون: ").append(endpoint).append("\\n")
                 append(if (english) "Host: " else "هاست: ").append(host).append("\\n")
                 append(if (english) "Resolved IP: " else "IPهای Resolve شده: ")
                     .append(addresses.joinToString(", ").ifBlank { if (english) "failed" else "ناموفق" }).append("\\n")
@@ -1342,7 +1373,7 @@ class MainActivity : AppCompatActivity() {
                     .append(responseMs?.let { "$it ms" } ?: "—").append("\\n")
                 if (!location.isNullOrBlank()) append("Location: ").append(location).append("\\n")
                 if (!contentType.isNullOrBlank()) append("Content-Type: ").append(contentType).append("\\n")
-                append(if (english) "Assessment: " else "ارزیابی: ").append(verdict)
+                append(if (english) "RESULT / INTERPRETATION: " else "ارزیابی: ").append(verdict)\n                append("└────────────────────────────")
             }
         }
 
@@ -1476,6 +1507,7 @@ class MainActivity : AppCompatActivity() {
 
             try {
                 // ۱) اطلاعات اتصال
+                val publicIp = fetchPublicIp()
                 val ni = withContext(Dispatchers.IO) { readNetInfo() }
                 info = ni
                 val sb = StringBuilder("📶 اتصال\nنوع: ${ni.type}")
