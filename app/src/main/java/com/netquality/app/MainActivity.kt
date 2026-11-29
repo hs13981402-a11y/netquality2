@@ -929,7 +929,7 @@ class MainActivity : AppCompatActivity() {
             append("نوع آزمون: $title\n")
             append("سرور مقصد: ${result.host}:${result.port}\n")
             append("نرخ هدف ارسال: ${result.bitrate}\n")
-            append("مدت آزمون: گزارش سمت سرور iperf3\n")
+            append("مدت آزمون: ${result.durationSeconds} ثانیه\n")
             append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
             append("بسته‌های مبنای محاسبه: ${result.sentPackets}\n")
             append("بسته‌های ازدست‌رفته: ${result.lostPackets}\n")
@@ -2260,7 +2260,7 @@ class MainActivity : AppCompatActivity() {
         val table = rows.joinToString("\n")
         val sent = stats.lastOrNull()?.sent ?: 0
         tvTable.typeface = Typeface.MONOSPACE
-        tvTable.textSize = 9f
+        tvTable.textSize = 10.5f
         tvTable.setLineSpacing(0f, 0.92f)
         tvTable.text = table
         tvPlotInfo.text = "$header\nتعداد نمونه‌های ثبت‌شده: $sent  •  ستون Loss، درصد عدم پاسخ همان هاپ را نشان می‌دهد."

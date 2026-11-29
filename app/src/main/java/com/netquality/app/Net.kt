@@ -337,7 +337,8 @@ object Net {
         val host: String, val port: Int, val bitrate: String,
         val sentPackets: Long, val lostPackets: Long, val lossPercent: Double,
         val jitterMs: Double, val throughputMbps: Double,
-        val mode: String = "iperf3", val avgRttMs: Double = 0.0
+        val mode: String = "iperf3", val avgRttMs: Double = 0.0,
+        val durationSeconds: Int = 0
     )
 
     fun iperfUdpTest(context: android.content.Context, host: String, port: Int, bitrate: String, durationSeconds: Int = 10): IperfUdpResult {
@@ -409,7 +410,7 @@ object Net {
             else lost.coerceAtLeast(0L) * 100.0 / sent
         val jitter = summary.optDouble("jitter_ms", 0.0)
         val mbps = summary.optDouble("bits_per_second", 0.0) / 1_000_000.0
-        return IperfUdpResult(host, port, bitrate, sent, lost.coerceAtLeast(0L), loss, jitter, mbps)
+        return IperfUdpResult(host, port, bitrate, sent, lost.coerceAtLeast(0L), loss, jitter, mbps, durationSeconds = durationSeconds)
     }
 
     /** Measures UDP/53 DNS request-response success, RTT and jitter (not arbitrary UDP payload loss). */
