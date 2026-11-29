@@ -23,6 +23,12 @@ import android.widget.LinearLayout
 import android.widget.ArrayAdapter
 import android.widget.ScrollView
 import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.TextPaint
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileOutputStream
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -125,6 +131,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var panelPacketLoss: View
     private lateinit var tvUdpLossResult: TextView
     private lateinit var tvUploadLossResult: TextView
+    private lateinit var tvTcpUploadResult: TextView
+    private lateinit var tvTcpDownloadResult: TextView
+    private var lastTcpUploadReport: String? = null
+    private var lastTcpDownloadReport: String? = null
+    private var lastUdpUploadReport: String? = null
+    private var lastUdpDownloadReport: String? = null
     private lateinit var etIperfHost: EditText
     private lateinit var etIperfPort: EditText
     private lateinit var etIperfBitrate: EditText
@@ -231,6 +243,8 @@ class MainActivity : AppCompatActivity() {
         panelPacketLoss = findViewById(R.id.panelPacketLoss)
         tvUdpLossResult = findViewById(R.id.tvUdpLossResult)
         tvUploadLossResult = findViewById(R.id.tvUploadLossResult)
+        tvTcpUploadResult = findViewById(R.id.tvTcpUploadResult)
+        tvTcpDownloadResult = findViewById(R.id.tvTcpDownloadResult)
         etIperfHost = findViewById(R.id.etIperfHost)
         etIperfPort = findViewById(R.id.etIperfPort)
         etIperfBitrate = findViewById(R.id.etIperfBitrate)
@@ -296,6 +310,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.tabPacketLoss).setOnClickListener { showPanel(6) }
         findViewById<Button>(R.id.btnUdpLoss).setOnClickListener { runStandaloneUdpLoss() }
         findViewById<Button>(R.id.btnUploadLoss).setOnClickListener { runUploadUdpLoss() }
+        findViewById<Button>(R.id.btnTcpUpload).setOnClickListener { runTcpDirectionTest(reverse = false) }
+        findViewById<Button>(R.id.btnTcpDownload).setOnClickListener { runTcpDirectionTest(reverse = true) }
+        findViewById<Button>(R.id.btnSharePacketReport).setOnClickListener { sharePacketReportPdf() }
+        findViewById<Button>(R.id.btnSharePacketText).setOnClickListener { share(buildPacketReportText()) }
         btnDnsLookup.setOnClickListener { runDnsLookup() }
         findViewById<Button>(R.id.btnAddDnsServer).setOnClickListener { addDnsServer() }
         refreshDnsServers()
@@ -897,6 +915,125 @@ class MainActivity : AppCompatActivity() {
             "\nشرح خطا: $message\nدر حالت دستی، سرور جایگزین یا DNS fallback امتحان نمی‌شود."
     }
 
+    private suspend fun runIperfTcpWithFallback(durationSeconds: Int, parallelStreams: Int, reverse: Boolean): Net.IperfTcpResult {
+        if (!cbAutoIperfServer.isChecked) {
+            val (host, port) = iperfServer()
+            return withContext(Dispatchers.IO) { Net.iperfTcpTest(this@MainActivity, host, port, durationSeconds, parallelStreams, reverse) }
+        }
+        val errors = ArrayList<String>()
+        for (server in publicIperfServers) {
+            try {
+                val result = withContext(Dispatchers.IO) { Net.iperfTcpTest(this@MainActivity, server.host, server.port, durationSeconds, parallelStreams, reverse) }
+                etIperfHost.setText(server.host)
+                etIperfPort.setText(server.port.toString())
+                getSharedPreferences("netq", MODE_PRIVATE).edit().putString("iperf_host", server.host).putInt("iperf_port", server.port).apply()
+                return result
+            } catch (e: Exception) { errors.add("${server.location} (${server.host}:${server.port}): ${e.message ?: "خطای اتصال"}") }
+        }
+        throw IllegalStateException("هیچ سرور عمومی آزمون TCP را کامل نکرد.\n" + errors.joinToString("\n") + "\nسرور دستی iperf3 را انتخاب کنید.")
+    }
+
+    private fun runTcpDirectionTest(reverse: Boolean) {
+        val button = findViewById<Button>(if (reverse) R.id.btnTcpDownload else R.id.btnTcpUpload)
+        val resultView = if (reverse) tvTcpDownloadResult else tvTcpUploadResult
+        val streams = etIperfStreams.text.toString().trim().toIntOrNull()
+        val duration = etIperfDuration.text.toString().trim().toIntOrNull()
+        if (streams == null || streams !in 1..16) { resultView.text = "تعداد جریان موازی باید بین 1 تا 16 باشد."; etIperfStreams.requestFocus(); return }
+        if (duration == null || duration !in 5..60) { resultView.text = "مدت آزمون باید بین 5 تا 60 ثانیه باشد."; etIperfDuration.requestFocus(); return }
+        button.isEnabled = false
+        val direction = if (reverse) "TCP Reverse / Download" else "TCP Upload"
+        resultView.text = "⏳ آزمون $direction در حال اجراست…\nجریان‌ها: $streams • مدت: $duration ثانیه"
+        lifecycleScope.launch {
+            try {
+                val publicIp = fetchPublicIp()
+                val result = runIperfTcpWithFallback(duration, streams, reverse)
+                val report = formatIperfTcpReport(publicIp, result)
+                if (reverse) lastTcpDownloadReport = report else lastTcpUploadReport = report
+                resultView.text = report
+            } catch (e: Exception) {
+                val errorReport = "⚠ آزمون $direction تکمیل نشد\n${e.message ?: "خطای نامشخص"}\n\nاین وضعیت به‌معنای Retr یا Packet Loss نیست."
+                if (reverse) lastTcpDownloadReport = errorReport else lastTcpUploadReport = errorReport
+                resultView.text = errorReport
+            } finally { button.isEnabled = true }
+        }
+    }
+
+    private fun formatIperfTcpReport(publicIp: String, result: Net.IperfTcpResult): String = buildString {
+        append("NETQUALITY • TCP QUALITY REPORT\n")
+        append("جهت: ${if (result.reverse) "دانلود (Reverse)" else "آپلود"}\nIP عمومی: $publicIp\n")
+        append("سرور: ${result.host}:${result.port}\n")
+        append("Throughput: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n")
+        append("TCP Retr: ${result.retransmits?.toString() ?: "در دسترس نیست"}")
+        if (result.retransmits != null) append(" (ارسال مجدد در سمت فرستنده)")
+        append("\nجریان‌های موازی: ${result.parallelStreams}\nمدت آزمون: ${result.durationSeconds} ثانیه\n")
+        append("توجه: Retr تعداد بازفرستادگی‌های TCP در سمت فرستنده است و شاخص UDP نیست.")
+    }
+
+    private fun buildPacketReportText(): String {
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        return buildString {
+            append("NETQUALITY | گزارش جامع کیفیت TCP و UDP\nزمان: $stamp\n\n")
+            append("━━━━━━━━━━ TCP ━━━━━━━━━━\n")
+            append(lastTcpUploadReport ?: "TCP Upload: اجرا نشده است")
+            append("\n\n")
+            append(lastTcpDownloadReport ?: "TCP Reverse Download: اجرا نشده است")
+            append("\n\n━━━━━━━━━━ UDP ━━━━━━━━━━\n")
+            append(lastUdpUploadReport ?: "UDP Upload: اجرا نشده است")
+            append("\n\n")
+            append(lastUdpDownloadReport ?: "UDP Reverse Download: اجرا نشده است")
+        }
+    }
+
+    private fun sharePacketReportPdf() {
+        if (lastTcpUploadReport == null && lastTcpDownloadReport == null && lastUdpUploadReport == null && lastUdpDownloadReport == null) {
+            Toast.makeText(this, "ابتدا حداقل یک آزمون اجرا کنید.", Toast.LENGTH_SHORT).show(); return
+        }
+        val pdf = PdfDocument()
+        try {
+            val text = buildPacketReportText()
+            val lines = text.lines()
+            val width = 595
+            val height = 842
+            val margin = 42f
+            val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(31, 48, 68); textSize = 11f }
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(8, 127, 140); textSize = 19f
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            }
+            var index = 0
+            var pageNo = 1
+            while (index < lines.size) {
+                val page = pdf.startPage(PdfDocument.PageInfo.Builder(width, height, pageNo).create())
+                val canvas = page.canvas
+                canvas.drawColor(Color.WHITE)
+                canvas.drawText("NETQUALITY", margin, 42f, titlePaint)
+                canvas.drawText("TCP + UDP | CONNECTION QUALITY REPORT", margin, 61f, bodyPaint)
+                var y = 88f
+                while (index < lines.size && y < height - 48f) {
+                    val line = lines[index]
+                    val layout = android.text.StaticLayout.Builder.obtain(line, 0, line.length, bodyPaint, width - (margin * 2).toInt())
+                        .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
+                    canvas.save(); canvas.translate(margin, y); layout.draw(canvas); canvas.restore()
+                    y += maxOf(16f, layout.height.toFloat() + 5f)
+                    index++
+                }
+                canvas.drawText("NetQuality • $pageNo", margin, height - 22f, bodyPaint)
+                pdf.finishPage(page); pageNo++
+            }
+            val file = File(cacheDir, "NetQuality-Connection-Report.pdf")
+            FileOutputStream(file).use { pdf.writeTo(it) }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"; putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "NetQuality TCP + UDP Report")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "ارسال گزارش PDF"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "ساخت یا اشتراک گزارش ناموفق بود: ${e.message}", Toast.LENGTH_LONG).show()
+        } finally { pdf.close() }
+    }
+
     private suspend fun runIperfUdpWithFallback(
         totalMbps: Double, durationSeconds: Int, parallelStreams: Int, reverse: Boolean
     ): Net.IperfUdpResult {
@@ -995,18 +1132,22 @@ class MainActivity : AppCompatActivity() {
             try {
                 val publicIp = fetchPublicIp()
                 val result = runIperfUdpWithFallback(totalMbps, duration, streams, reverse)
-                resultView.text = formatIperfUdpReport(
+                val report = formatIperfUdpReport(
                     publicIp, result,
                     if (reverse) "UDP Reverse • Download" else "UDP Normal • Upload"
                 )
+                if (reverse) lastUdpDownloadReport = report else lastUdpUploadReport = report
+                resultView.text = report
             } catch (e: Exception) {
-                resultView.text = buildString {
+                val errorReport = buildString {
                     append("⚠ آزمون UDP قابل تکمیل نبود\n")
                     append("جهت: $direction\nنرخ کل: $totalMbps Mbps  •  جریان موازی: $streams\n\n")
                     append(if (cbAutoIperfServer.isChecked) e.message ?: "هیچ سرور عمومی آزمون را کامل نکرد."
                         else manualIperfFailure(e, if (reverse) "UDP Reverse" else "UDP Upload"))
                     append("\n\nتا زمانی که آمار معتبر سمت گیرنده دریافت نشود، Packet Loss قابل اعلام نیست.")
                 }
+                if (reverse) lastUdpDownloadReport = errorReport else lastUdpUploadReport = errorReport
+                resultView.text = errorReport
             } finally { button.isEnabled = true }
         }
     }
