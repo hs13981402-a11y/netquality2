@@ -129,6 +129,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etIperfPort: EditText
     private lateinit var etIperfBitrate: EditText
     private lateinit var etIperfDuration: EditText
+    private lateinit var etIperfStreams: EditText
     private lateinit var cbAutoIperfServer: CheckBox
     private lateinit var spManualIperfServer: Spinner
     private lateinit var manualIperfActions: LinearLayout
@@ -234,6 +235,7 @@ class MainActivity : AppCompatActivity() {
         etIperfPort = findViewById(R.id.etIperfPort)
         etIperfBitrate = findViewById(R.id.etIperfBitrate)
         etIperfDuration = findViewById(R.id.etIperfDuration)
+        etIperfStreams = findViewById(R.id.etIperfStreams)
         cbAutoIperfServer = findViewById(R.id.cbAutoIperfServer)
         val iperfPrefs = getSharedPreferences("netq", MODE_PRIVATE)
         etIperfHost.setText(iperfPrefs.getString("iperf_host", "speedtest.uztelecom.uz"))
@@ -895,17 +897,20 @@ class MainActivity : AppCompatActivity() {
             "\nشرح خطا: $message\nدر حالت دستی، سرور جایگزین یا DNS fallback امتحان نمی‌شود."
     }
 
-    private suspend fun runIperfUdpWithFallback(bitrate: String, durationSeconds: Int): Net.IperfUdpResult {
+    private suspend fun runIperfUdpWithFallback(
+        totalMbps: Double, durationSeconds: Int, parallelStreams: Int, reverse: Boolean
+    ): Net.IperfUdpResult {
         if (!cbAutoIperfServer.isChecked) {
             val (host, port) = iperfServer()
-            return withContext(Dispatchers.IO) { Net.iperfUdpTest(this@MainActivity, host, port, bitrate, durationSeconds) }
+            return withContext(Dispatchers.IO) {
+                Net.iperfUdpTest(this@MainActivity, host, port, totalMbps, durationSeconds, parallelStreams, reverse)
+            }
         }
-
         val errors = ArrayList<String>()
         for (server in publicIperfServers) {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    Net.iperfUdpTest(this@MainActivity, server.host, server.port, bitrate, durationSeconds)
+                    Net.iperfUdpTest(this@MainActivity, server.host, server.port, totalMbps, durationSeconds, parallelStreams, reverse)
                 }
                 etIperfHost.setText(server.host)
                 etIperfPort.setText(server.port.toString())
@@ -916,8 +921,8 @@ class MainActivity : AppCompatActivity() {
                 errors.add("${server.location} (${server.host}:${server.port}): ${e.message ?: "خطای اتصال"}")
             }
         }
-        throw IllegalStateException("هیچ‌یک از سرورهای عمومی در این اتصال آزمون iperf3 را کامل نکردند.\n" +
-            errors.joinToString("\n") + "\nحالت خودکار را خاموش کنید و آدرس سرور اختصاصی خود را وارد کنید.")
+        throw IllegalStateException("هیچ‌یک از سرورهای عمومی آزمون UDP را با تنظیمات انتخاب‌شده کامل نکردند.\n" +
+            errors.joinToString("\n") + "\nحالت خودکار را خاموش و سرور iperf3 دیگری انتخاب کنید.")
     }
     private fun iperfServer(): Pair<String, Int> {
         if (!cbAutoIperfServer.isChecked) {
@@ -936,60 +941,71 @@ class MainActivity : AppCompatActivity() {
 
     private fun formatIperfUdpReport(publicIp: String, result: Net.IperfUdpResult, title: String): String =
         buildString {
-            append("NETQUALITY  •  UDP PERFORMANCE REPORT\n")
+            append("NETQUALITY  •  UDP QUALITY REPORT\n")
             append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
-            append("IP عمومی (WAN): $publicIp\n")
-            append("نوع آزمون: $title\n")
-            append("سرور مقصد: ${result.host}:${result.port}\n")
-            append("نرخ هدف ارسال: ${result.bitrate}\n")
+            append("نتیجه آزمون: $title\n")
+            append("IP عمومی: $publicIp\n")
+            append("سرور: ${result.host}:${result.port}\n")
             append("مدت آزمون: ${result.durationSeconds} ثانیه\n")
             append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
-            append("بسته‌های مبنای محاسبه: ${result.sentPackets}\n")
-            append("بسته‌های ازدست‌رفته: ${result.lostPackets}\n")
-            append("Packet Loss: ${"%.3f".format(Locale.US, result.lossPercent)}٪\n")
-            append("Jitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\n")
-            append("Throughput دریافتی: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n")
+            append("خلاصه عملکرد\n")
+            append("Packet Loss   ${"%.3f".format(Locale.US, result.lossPercent)}٪\n")
+            append("Jitter        ${"%.2f".format(Locale.US, result.jitterMs)} ms\n")
+            append("Throughput    ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n")
             append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
-            append("تفسیر: آمار Loss و Jitter از سمت گیرنده iperf3 استخراج شده است؛ این عدد مربوط به UDP datagramهای آزمون است، نه الزاماً تمام بسته‌های IP مسیر.")
+            append("تنظیمات آزمون\n")
+            append("نرخ کل درخواستی: ${result.bitrate}\n")
+            append("جریان‌های موازی: ${result.parallelStreams}\n")
+            append("جهت: ${if (result.reverse) "سرور به گوشی (Download / Reverse)" else "گوشی به سرور (Upload)"}\n")
+            append("بسته‌های دریافت‌شده/مبنای آمار: ${result.sentPackets}\n")
+            append("بسته‌های ازدست‌رفته: ${result.lostPackets}\n")
+            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+            append("روش محاسبه: آمار سمت گیرنده iperf3؛ خطای اتصال یا نبود آمار سرور به‌عنوان Packet Loss ثبت نمی‌شود.")
         }
 
-    private fun runStandaloneUdpLoss() {
-        val button = findViewById<Button>(R.id.btnUdpLoss)
+    private fun runStandaloneUdpLoss() = runUdpDirectionTest(reverse = false)
+
+    private fun runUploadUdpLoss() = runUdpDirectionTest(reverse = true)
+
+    private fun runUdpDirectionTest(reverse: Boolean) {
+        val button = findViewById<Button>(if (reverse) R.id.btnUploadLoss else R.id.btnUdpLoss)
+        val resultView = if (reverse) tvUploadLossResult else tvUdpLossResult
+        val totalMbps = etIperfBitrate.text.toString().trim().replace(',', '.').toDoubleOrNull()
+        val streams = etIperfStreams.text.toString().trim().toIntOrNull()
+        val duration = etIperfDuration.text.toString().trim().toIntOrNull()
+        if (totalMbps == null || !totalMbps.isFinite() || totalMbps !in 0.1..1000.0) {
+            resultView.text = "مقدار پهنای باند معتبر نیست؛ عددی بین 0.1 تا 1000 Mbps وارد کنید."
+            etIperfBitrate.requestFocus()
+            return
+        }
+        if (streams == null || streams !in 1..16) {
+            resultView.text = "تعداد جریان موازی باید عددی بین 1 تا 16 باشد."
+            etIperfStreams.requestFocus()
+            return
+        }
+        if (duration == null || duration !in 5..60) {
+            resultView.text = "مدت آزمون باید عددی بین 5 تا 60 ثانیه باشد."
+            etIperfDuration.requestFocus()
+            return
+        }
         button.isEnabled = false
-        tvUdpLossResult.text = "آزمون واقعی iperf3 UDP با نرخ 1 Mbps در حال اجراست..."
+        val direction = if (reverse) "دانلود UDP (Reverse)" else "آپلود UDP"
+        resultView.text = "⏳ آزمون $direction در حال اجراست...\nنرخ کل: $totalMbps Mbps  •  جریان موازی: $streams  •  مدت: $duration ثانیه"
         lifecycleScope.launch {
             try {
                 val publicIp = fetchPublicIp()
-                val bitrate = etIperfBitrate.text.toString().trim().ifBlank { "1M" }
-                val duration = etIperfDuration.text.toString().toIntOrNull()?.coerceIn(5, 60) ?: 10
-                val result = runIperfUdpWithFallback(bitrate, duration)
-                tvUdpLossResult.text = formatIperfUdpReport(publicIp, result, "UDP • آزمون کیفیت")
+                val result = runIperfUdpWithFallback(totalMbps, duration, streams, reverse)
+                resultView.text = formatIperfUdpReport(
+                    publicIp, result,
+                    if (reverse) "UDP Reverse • Download" else "UDP Normal • Upload"
+                )
             } catch (e: Exception) {
-                tvUdpLossResult.text = buildString {
-                    append("آزمون واقعی iperf3 انجام نشد\n")
-                    append("وضعیت: آزمون کامل نشد؛ نوع خطا در ادامه مشخص شده است\n\n")
-                    append(if (cbAutoIperfServer.isChecked) e.message ?: "هیچ سرور عمومی آزمون را کامل نکرد." else manualIperfFailure(e, "Packet Loss"))
-                    append("\n\nتا زمان اجرای موفق موتور و تبادل داده، درباره Packet Loss یا سلامت مسیر نمی‌توان نتیجه‌گیری کرد.")
-                }
-            } finally { button.isEnabled = true }
-        }
-    }
-
-    private fun runUploadUdpLoss() {
-        val button = findViewById<Button>(R.id.btnUploadLoss)
-        button.isEnabled = false
-        tvUploadLossResult.text = "آزمون UDP Upload با نرخ هدف 10 Mbps در حال اجراست..."
-        lifecycleScope.launch {
-            try {
-                val publicIp = fetchPublicIp()
-                val duration = etIperfDuration.text.toString().toIntOrNull()?.coerceIn(5, 60) ?: 10
-                val result = runIperfUdpWithFallback("10M", duration)
-                tvUploadLossResult.text = formatIperfUdpReport(publicIp, result, "UDP • آزمون زیر بار آپلود")
-            } catch (e: Exception) {
-                tvUploadLossResult.text = buildString {
-                    append("آزمون UDP زیر بار آپلود قابل اندازه‌گیری نبود\n\n")
-                    append(if (cbAutoIperfServer.isChecked) e.message ?: "هیچ سرور عمومی آزمون را کامل نکرد." else manualIperfFailure(e, "UDP Upload"))
-                    append("\n\nبرای اعلام Packet Loss، گزارش سمت سرور iperf3 الزامی است؛ تست DNS جایگزین این اندازه‌گیری نیست.")
+                resultView.text = buildString {
+                    append("⚠ آزمون UDP قابل تکمیل نبود\n")
+                    append("جهت: $direction\nنرخ کل: $totalMbps Mbps  •  جریان موازی: $streams\n\n")
+                    append(if (cbAutoIperfServer.isChecked) e.message ?: "هیچ سرور عمومی آزمون را کامل نکرد."
+                        else manualIperfFailure(e, if (reverse) "UDP Reverse" else "UDP Upload"))
+                    append("\n\nتا زمانی که آمار معتبر سمت گیرنده دریافت نشود، Packet Loss قابل اعلام نیست.")
                 }
             } finally { button.isEnabled = true }
         }
