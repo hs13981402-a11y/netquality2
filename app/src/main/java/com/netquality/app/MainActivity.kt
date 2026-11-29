@@ -736,6 +736,17 @@ class MainActivity : AppCompatActivity() {
             manualIperfServers.add(ManualIperfServer("My first server", host, port))
             persistManualIperfServers()
         }
+        // Migrate only the app-generated default entry from the old 5200 fallback to iperf3's standard 5201.
+        if (manualIperfServers.size == 1) {
+            val saved = manualIperfServers[0]
+            if (saved.name == "My first server" &&
+                saved.host.equals("speedtest.uninet.az", ignoreCase = true) &&
+                saved.port == 5200
+            ) {
+                manualIperfServers[0] = ManualIperfServer(saved.name, saved.host, 5201)
+                persistManualIperfServers()
+            }
+        }
         selectedManualIperfServer = prefs.getInt("iperf_manual_selected", 0).coerceIn(0, manualIperfServers.lastIndex)
 
         val container = etIperfPort.parent as? LinearLayout ?: return
