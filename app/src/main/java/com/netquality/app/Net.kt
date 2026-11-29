@@ -338,16 +338,19 @@ object Net {
         val sentPackets: Long, val lostPackets: Long, val lossPercent: Double,
         val jitterMs: Double, val throughputMbps: Double,
         val mode: String = "iperf3", val avgRttMs: Double = 0.0,
-        val durationSeconds: Int = 0
+        val durationSeconds: Int = 0, val parallelStreams: Int = 1, val reverse: Boolean = false
     )
 
-    fun iperfUdpTest(context: android.content.Context, host: String, port: Int, bitrate: String, durationSeconds: Int = 10): IperfUdpResult {
+    fun iperfUdpTest(
+        context: android.content.Context, host: String, port: Int,
+        totalMbps: Double, durationSeconds: Int = 10,
+        parallelStreams: Int = 1, reverse: Boolean = false
+    ): IperfUdpResult {
         require(host.isNotBlank()) { "آدرس سرور خالی است." }
         require(port in 1..65535) { "پورت سرور معتبر نیست." }
         require(durationSeconds in 5..60) { "مدت آزمون باید بین ۵ تا ۶۰ ثانیه باشد." }
-        require(Regex("^[0-9]+(?:[KMG])?$", RegexOption.IGNORE_CASE).matches(bitrate)) {
-            "نرخ UDP را مانند 1M یا 500K وارد کنید."
-        }
+        require(totalMbps.isFinite() && totalMbps in 0.1..1000.0) { "پهنای باند کل باید بین 0.1 تا 1000 Mbps باشد." }
+        require(parallelStreams in 1..16) { "تعداد جریان‌های موازی باید بین 1 تا 16 باشد." }
         if (!android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
             throw IllegalStateException("موتور iperf3 این نسخه فقط برای Android ARM64 (arm64-v8a) بسته‌بندی شده است.")
         }
@@ -360,11 +363,18 @@ object Net {
             throw IllegalStateException("اندروید اجازه اجرای موتور iperf3 را نداده است؛ مسیر نصب کتابخانه را بررسی کنید.")
         }
         val outputFile = java.io.File(context.cacheDir, "iperf3-result.json")
+        // iperf3 applies -b per stream; split the selected aggregate rate evenly.
+        val perStreamBitsPerSecond = (totalMbps * 1_000_000.0 / parallelStreams).toLong().coerceAtLeast(1L)
+        val command = arrayListOf(
+            executable.absolutePath, "-c", host, "-p", port.toString(),
+            "-u", "-b", perStreamBitsPerSecond.toString(),
+            "-P", parallelStreams.toString(),
+            "-l", "1200", "-t", durationSeconds.toString()
+        )
+        if (reverse) command.add("-R")
+        command.add("-J")
         val process = try {
-            ProcessBuilder(
-                executable.absolutePath, "-c", host, "-p", port.toString(),
-                "-u", "-b", bitrate, "-l", "1200", "-t", durationSeconds.toString(), "-J"
-            ).redirectErrorStream(true).redirectOutput(outputFile).start()
+            ProcessBuilder(command).redirectErrorStream(true).redirectOutput(outputFile).start()
         } catch (e: java.io.IOException) {
             throw IllegalStateException("اجرای موتور iperf3 توسط اندروید مسدود شد؛ این خطای اجرای برنامه است، نه خطای سرور یا Packet Loss. جزئیات: " + e.message, e)
         }
@@ -413,7 +423,11 @@ object Net {
             else lost.coerceAtLeast(0L) * 100.0 / sent
         val jitter = summary.optDouble("jitter_ms", 0.0)
         val mbps = summary.optDouble("bits_per_second", 0.0) / 1_000_000.0
-        return IperfUdpResult(host, port, bitrate, sent, lost.coerceAtLeast(0L), loss, jitter, mbps, durationSeconds = durationSeconds)
+        val totalRateLabel = String.format(Locale.US, "%.3f", totalMbps).trimEnd('0').trimEnd('.') + " Mbps"
+        return IperfUdpResult(
+            host, port, totalRateLabel, sent, lost.coerceAtLeast(0L), loss, jitter, mbps,
+            durationSeconds = durationSeconds, parallelStreams = parallelStreams, reverse = reverse
+        )
     }
 
     /** Measures UDP/53 DNS request-response success, RTT and jitter (not arbitrary UDP payload loss). */
