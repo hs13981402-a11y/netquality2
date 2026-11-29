@@ -884,13 +884,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun manualIperfFailure(error: Exception, label: String): String {
-        if (cbAutoIperfServer.isChecked) return label + ": " + (error.message ?: "Unknown error")
+        val message = error.message ?: "خطای نامشخص"
+        val launchFailure = message.contains("موتور iperf3") || message.contains("اجرای موتور iperf3")
+        val category = if (launchFailure) "خطای اجرای موتور روی گوشی (پیش از شروع تست شبکه)" else "خطای آزمون یا ارتباط با سرور"
+        if (cbAutoIperfServer.isChecked) return "$label — $category: $message"
         val selected = manualIperfServers.getOrNull(selectedManualIperfServer)
-        return label + " failed on selected manual server.\nServer: " +
+        return "$label — $category\nسرور انتخابی: " +
             (selected?.host ?: etIperfHost.text.toString()) + ":" +
             (selected?.port?.toString() ?: etIperfPort.text.toString()) +
-            "\nError: " + (error.message ?: "Unknown error") +
-            "\nManual mode: no other server and no DNS fallback were attempted."
+            "\nشرح خطا: $message\nدر حالت دستی، سرور جایگزین یا DNS fallback امتحان نمی‌شود."
     }
 
     private suspend fun runIperfUdpWithFallback(bitrate: String, durationSeconds: Int): Net.IperfUdpResult {
@@ -965,9 +967,9 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 tvUdpLossResult.text = buildString {
                     append("آزمون واقعی iperf3 انجام نشد\n")
-                    append("وضعیت: سرور قابل استفاده یا پاسخ آماری معتبر دریافت نشد\n\n")
+                    append("وضعیت: آزمون کامل نشد؛ نوع خطا در ادامه مشخص شده است\n\n")
                     append(if (cbAutoIperfServer.isChecked) e.message ?: "هیچ سرور عمومی آزمون را کامل نکرد." else manualIperfFailure(e, "Packet Loss"))
-                    append("\n\nاین نتیجه به معنی Packet Loss صفر یا سلامت مسیر نیست؛ آزمون قابل اندازه‌گیری نبوده است.")
+                    append("\n\nتا زمان اجرای موفق موتور و تبادل داده، درباره Packet Loss یا سلامت مسیر نمی‌توان نتیجه‌گیری کرد.")
                 }
             } finally { button.isEnabled = true }
         }

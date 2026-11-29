@@ -14,7 +14,7 @@ android {
         versionCode = 12
         versionName = "2.7"
     }
-    buildTypes {
+    packaging {\n        jniLibs { useLegacyPackaging = true }\n    }\n    buildTypes {
         release { isMinifyEnabled = false }
     }
     compileOptions {

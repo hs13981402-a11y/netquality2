@@ -351,20 +351,23 @@ object Net {
         if (!android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
             throw IllegalStateException("موتور iperf3 این نسخه فقط برای Android ARM64 (arm64-v8a) بسته‌بندی شده است.")
         }
-        val executable = java.io.File(context.filesDir, "iperf3")
-        if (!executable.exists() || executable.length() < 100_000L) {
-            context.assets.open("iperf3-arm64").use { input ->
-                java.io.FileOutputStream(executable).use { output -> input.copyTo(output) }
-            }
+        // filesDir may be mounted noexec on Android; use the extracted native library directory.
+        val executable = java.io.File(context.applicationInfo.nativeLibraryDir, "libiperf3.so")
+        if (!executable.isFile || executable.length() < 100_000L) {
+            throw IllegalStateException("موتور iperf3 در بسته برنامه پیدا نشد یا ناقص است. APK کامل را نصب کنید.")
         }
-        if (!executable.setExecutable(true, false) && !executable.canExecute()) {
-            throw IllegalStateException("اجازه اجرای موتور iperf3 داده نشد.")
+        if (!executable.canExecute()) {
+            throw IllegalStateException("اندروید اجازه اجرای موتور iperf3 را نداده است؛ مسیر نصب کتابخانه را بررسی کنید.")
         }
         val outputFile = java.io.File(context.cacheDir, "iperf3-result.json")
-        val process = ProcessBuilder(
-            executable.absolutePath, "-c", host, "-p", port.toString(),
-            "-u", "-b", bitrate, "-l", "1200", "-t", durationSeconds.toString(), "-J"
-        ).redirectErrorStream(true).redirectOutput(outputFile).start()
+        val process = try {
+            ProcessBuilder(
+                executable.absolutePath, "-c", host, "-p", port.toString(),
+                "-u", "-b", bitrate, "-l", "1200", "-t", durationSeconds.toString(), "-J"
+            ).redirectErrorStream(true).redirectOutput(outputFile).start()
+        } catch (e: java.io.IOException) {
+            throw IllegalStateException("اجرای موتور iperf3 توسط اندروید مسدود شد؛ این خطای اجرای برنامه است، نه خطای سرور یا Packet Loss. جزئیات: " + e.message, e)
+        }
         if (!process.waitFor((durationSeconds + 30).toLong(), java.util.concurrent.TimeUnit.SECONDS)) {
             process.destroy()
             if (!process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly()
