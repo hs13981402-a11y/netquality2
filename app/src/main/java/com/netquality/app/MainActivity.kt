@@ -1127,31 +1127,6 @@ class MainActivity : AppCompatActivity() {
         return host to port
     }
 
-    private fun formatIperfUdpReport(publicIp: String, result: Net.IperfUdpResult, title: String): String =
-        buildString {
-            append("NETQUALITY  •  UDP QUALITY REPORT\n")
-            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
-            append("نتیجه آزمون: $title\n")
-            append("IP عمومی: $publicIp\n")
-            append("سرور: ${result.host}:${result.port}\n")
-            append("مدت آزمون: ${result.durationSeconds} ثانیه\n")
-            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
-            append("خلاصه عملکرد\n")
-            append("Packet Loss   ${"%.3f".format(Locale.US, result.lossPercent)}٪\n")
-            append("Jitter        ${"%.2f".format(Locale.US, result.jitterMs)} ms\n")
-            append("Throughput    ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n")
-            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
-            append("تنظیمات آزمون\n")
-            append("نرخ کل درخواستی: ${result.bitrate}\n")
-            append("جریان‌های موازی: ${result.parallelStreams}\n")
-            append("جهت: ${if (result.reverse) "سرور به گوشی (Download / Reverse)" else "گوشی به سرور (Upload)"}\n")
-            append("کل بسته‌های مبنای آمار: ${result.sentPackets}\n")
-            append("بسته‌های دریافت‌شده: ${result.receivedPackets}\n")
-            append("بسته‌های ازدست‌رفته: ${result.lostPackets}\n")
-            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
-            append("روش محاسبه: آمار سمت گیرنده iperf3؛ خطای اتصال یا نبود آمار سرور به‌عنوان Packet Loss ثبت نمی‌شود.")
-        }
-
     private fun runStandaloneUdpLoss() = runUdpDirectionTest(reverse = false)
 
     private fun runUploadUdpLoss() = runUdpDirectionTest(reverse = true)
