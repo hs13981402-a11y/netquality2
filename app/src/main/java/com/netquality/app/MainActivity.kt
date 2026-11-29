@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Paint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -1094,7 +1095,8 @@ class MainActivity : AppCompatActivity() {
             append("نرخ کل درخواستی: ${result.bitrate}\n")
             append("جریان‌های موازی: ${result.parallelStreams}\n")
             append("جهت: ${if (result.reverse) "سرور به گوشی (Download / Reverse)" else "گوشی به سرور (Upload)"}\n")
-            append("بسته‌های دریافت‌شده/مبنای آمار: ${result.sentPackets}\n")
+            append("کل بسته‌های مبنای آمار: ${result.sentPackets}\n")
+            append("بسته‌های دریافت‌شده: ${result.receivedPackets}\n")
             append("بسته‌های ازدست‌رفته: ${result.lostPackets}\n")
             append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
             append("روش محاسبه: آمار سمت گیرنده iperf3؛ خطای اتصال یا نبود آمار سرور به‌عنوان Packet Loss ثبت نمی‌شود.")
