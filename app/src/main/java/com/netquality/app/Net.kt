@@ -419,6 +419,7 @@ object Net {
         if (lost < 0L && !hasLossPercent) {
             throw IllegalStateException("سرور آمار سمت گیرنده و Packet Loss را برنگرداند؛ نتیجه قابل اندازه‌گیری نیست.")
         }
+        val received = (sent - lost.coerceAtLeast(0L)).coerceAtLeast(0L)
         val loss = if (hasLossPercent) summary.optDouble("lost_percent", 0.0)
             else lost.coerceAtLeast(0L) * 100.0 / sent
         val jitter = summary.optDouble("jitter_ms", 0.0)
