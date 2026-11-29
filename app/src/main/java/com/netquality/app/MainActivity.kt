@@ -916,7 +916,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val publicIp = fetchPublicIp()
                 val result = runIperfUdpWithFallback("1M", 10)
-                tvUdpLossResult.text = "IP عمومی (WAN): $publicIp\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\nسرور: ${result.host}:${result.port}\nنرخ هدف: ${result.bitrate}\nبسته‌های گزارش‌شده: ${result.sentPackets}\nبسته‌های ازدست‌رفته: ${result.lostPackets}\nPacket Loss: ${"%.2f".format(Locale.US, result.lossPercent)}%\nJitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\nنرخ واقعی: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps"
+                tvUdpLossResult.text = "IP عمومی (WAN): $publicIp\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nسرور: ${result.host}:${result.port}\nنرخ هدف: ${result.bitrate}\nبسته‌های گزارش‌شده: ${result.sentPackets}\nبسته‌های ازدست‌رفته: ${result.lostPackets}\nPacket Loss: ${"%.2f".format(Locale.US, result.lossPercent)}%\nJitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\nنرخ واقعی: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps"
             } catch (e: Exception) {
                 tvUdpLossResult.text = if (cbAutoIperfServer.isChecked) {
                     try {
@@ -933,12 +933,12 @@ class MainActivity : AppCompatActivity() {
     private fun runUploadUdpLoss() {
         val button = findViewById<Button>(R.id.btnUploadLoss)
         button.isEnabled = false
-        tvUploadLossResult.text = "IP عمومی (WAN): $publicIp\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\nآزمون UDP Upload با نرخ هدف 10 Mbps در حال اجراست..."
+        tvUploadLossResult.text = "آزمون UDP Upload با نرخ هدف 10 Mbps در حال اجراست..."
         lifecycleScope.launch {
             try {
                 val publicIp = fetchPublicIp()
                 val result = runIperfUdpWithFallback("10M", 15)
-                tvUploadLossResult.text = "آزمون UDP Upload به سرور ${result.host}:${result.port}\nنرخ هدف ارسال: ${result.bitrate}\nبسته‌های ارسالی/گزارش‌شده: ${result.sentPackets}\nبسته‌های ازدست‌رفته: ${result.lostPackets}\nPacket Loss در مسیر Upload: ${"%.2f".format(Locale.US, result.lossPercent)}%\nJitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\nنرخ دریافت‌شده در سرور: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n\nاین آزمون افت بسته‌های UDP ارسالی از گوشی به سرور را می‌سنجد؛ آزمون اشباع هم‌زمان TCP نیست."
+                tvUploadLossResult.text = "IP عمومی (WAN): $publicIp\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nآزمون UDP Upload به سرور ${result.host}:${result.port}\nنرخ هدف ارسال: ${result.bitrate}\nبسته‌های ارسالی/گزارش‌شده: ${result.sentPackets}\nبسته‌های ازدست‌رفته: ${result.lostPackets}\nPacket Loss در مسیر Upload: ${"%.2f".format(Locale.US, result.lossPercent)}%\nJitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\nنرخ دریافت‌شده در سرور: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n\nاین آزمون افت بسته‌های UDP ارسالی از گوشی به سرور را می‌سنجد؛ آزمون اشباع هم‌زمان TCP نیست."
             } catch (e: Exception) {
                 tvUploadLossResult.text = if (cbAutoIperfServer.isChecked) {
                     try {
@@ -1018,7 +1018,7 @@ class MainActivity : AppCompatActivity() {
                     else -> "نتیجه نامشخص؛ شواهد کافی برای اعلام فیلترینگ قطعی وجود ندارد"
                 }
                 val report = buildString {
-                    append("گزارش بررسی دسترسی\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\nدامنه: $domain\\nIP عمومی (WAN): $publicIp\\n\\nجمع‌بندی: $verdict\\n\\nوضعیت مراحل بررسی:\\n")
+                    append("گزارش بررسی دسترسی\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nدامنه: $domain\nIP عمومی (WAN): $publicIp\n\nجمع‌بندی: $verdict\n\nوضعیت مراحل بررسی:\n")
                     steps.forEach { (name, status) -> append((if (status == "موفق") "✓" else if (status == "ناموفق") "✕" else "—") + "  $name: $status\n") }
                     append("\nDNS سیستم: ").append(dnsMs?.let { "موفق ($it ms)" } ?: "ناموفق").append("\n")
                     append("DNS 1.1.1.1: ").append(dnsCf?.let { if (it >= 0) "موفق ($it ms)" else "پاسخ نامعتبر" } ?: "بدون پاسخ").append("\n")
@@ -1171,7 +1171,7 @@ class MainActivity : AppCompatActivity() {
                     recordTypes.map { type -> async(Dispatchers.IO) { type to DnsLookup.query(server, domain, type) } }.map { it.await() }
                 }
                 val recordsText = buildString {
-                    append("گزارش بررسی DNS\\nدامنه: $domain\\nIP عمومی (WAN): $publicIp\\nDNS Server: $server:53\\n\\n")
+                    append("گزارش بررسی DNS\nدامنه: $domain\nIP عمومی (WAN): $publicIp\nDNS Server: $server:53\n\n")
                     initialRecords.forEach { (type, result) ->
                         append("━━ رکورد $type ━━\n")
                         if (result.answers.isEmpty()) {
@@ -1267,8 +1267,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 tvAndroidConnectivityResult.text = buildString {
                     append(if (english) "ANDROID CONNECTIVITY REPORT\\n" else "گزارش تست اتصال اندروید\\n")
-                    append(if (english) "PUBLIC IP (WAN): " else "IP عمومی (WAN): ").append(publicIp).append("\\n")
-                    append(if (english) "TEST RESULTS\\n\\n" else "نتایج آزمون‌ها\\n\\n")
+                    append(if (english) "PUBLIC IP (WAN): " else "IP عمومی (WAN): ").append(publicIp).append("\n")
+                    append(if (english) "TEST RESULTS\n\n" else "نتایج آزمون‌ها\n\n")
                     append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n")
                     reports.forEachIndexed { index, report ->
                         if (index > 0) append("\\n--------------------------------\\n")
@@ -1358,8 +1358,8 @@ class MainActivity : AppCompatActivity() {
                 else -> if (english) "No HTTP response" else "پاسخ HTTP دریافت نشد"
             }
             buildString {
-                append("┌─ ").append(label).append(" ─┐\\n")
-                append(if (english) "Test URL: " else "نشانی آزمون: ").append(endpoint).append("\\n")
+                append("┌─ ").append(label).append(" ─┐\n")
+                append(if (english) "Test URL: " else "نشانی آزمون: ").append(endpoint).append("\n")
                 append(if (english) "Host: " else "هاست: ").append(host).append("\\n")
                 append(if (english) "Resolved IP: " else "IPهای Resolve شده: ")
                     .append(addresses.joinToString(", ").ifBlank { if (english) "failed" else "ناموفق" }).append("\\n")
@@ -1373,7 +1373,7 @@ class MainActivity : AppCompatActivity() {
                     .append(responseMs?.let { "$it ms" } ?: "—").append("\\n")
                 if (!location.isNullOrBlank()) append("Location: ").append(location).append("\\n")
                 if (!contentType.isNullOrBlank()) append("Content-Type: ").append(contentType).append("\\n")
-                append(if (english) "RESULT / INTERPRETATION: " else "ارزیابی: ").append(verdict)\n                append("└────────────────────────────")
+                append(if (english) "RESULT / INTERPRETATION: " else "ارزیابی: ").append(verdict)\n                append("\n└────────────────────────────")
             }
         }
 
