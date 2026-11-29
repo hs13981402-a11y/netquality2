@@ -895,12 +895,12 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:layout_marginEnd="6dp"
-                            android:hint="نرخ UDP (مثلاً 1M)"
+                            android:hint="پهنای باند کل (Mbps)"
                             android:singleLine="true"
-                            android:inputType="text"
+                            android:inputType="numberDecimal"
                             android:layoutDirection="ltr"
                             android:textDirection="ltr"
-                            android:text="1M"
+                            android:text="10"
                             android:background="@drawable/input_card"
                             android:padding="12dp"
                             android:textColor="#172B43" />
@@ -923,6 +923,35 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="تعداد جریان‌های موازی (1 تا 16)"
+                        android:textColor="#263B53"
+                        android:textStyle="bold"
+                        android:textSize="13sp" />
+                    <EditText
+                        android:id="@+id/etIperfStreams"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="5dp"
+                        android:hint="مثلاً 4"
+                        android:singleLine="true"
+                        android:inputType="number"
+                        android:layoutDirection="ltr"
+                        android:textDirection="ltr"
+                        android:text="4"
+                        android:background="@drawable/input_card"
+                        android:padding="12dp"
+                        android:textColor="#172B43" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="7dp"
+                        android:text="نرخ واردشده مجموع همه جریان‌هاست و بین آن‌ها تقسیم می‌شود. مدت آزمون: 5 تا 60 ثانیه."
+                        android:textColor="#607080"
+                        android:textSize="12sp" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
                         android:layout_marginTop="7dp"
                         android:text="برای اندازه‌گیری معتبر، پورت UDP داده نیز باید در سمت سرور و فایروال باز باشد."
                         android:textColor="#8A5A00"
@@ -938,7 +967,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="۲. آزمون کیفیت UDP"
+                        android:text="۱. آزمون عادی UDP • Upload"
                         android:textColor="#087F8C"
                         android:textSize="17sp"
                         android:textStyle="bold" />
@@ -946,7 +975,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="5dp"
-                        android:text="جریان UDP با نرخ قابل تنظیم ارسال می‌شود. Packet Loss و Jitter فقط در صورت دریافت آمار معتبر سمت گیرنده گزارش خواهند شد."
+                        android:text="گوشی به سرور UDP ارسال می‌کند. افت بسته در مسیر آپلود با آمار سمت گیرنده اندازه‌گیری می‌شود."
                         android:textColor="#607080"
                         android:textSize="12sp"
                         android:lineSpacingExtra="3dp" />
@@ -955,7 +984,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="52dp"
                         android:layout_marginTop="12dp"
-                        android:text="شروع آزمون UDP"
+                        android:text="شروع تست عادی (Upload)"
                         android:textColor="#FFFFFF"
                         android:backgroundTint="#087F8C" />
                     <TextView
@@ -965,7 +994,7 @@
                         android:layout_marginTop="10dp"
                         android:padding="14dp"
                         android:background="@drawable/report_card"
-                        android:text="نتیجه آزمون هنوز ثبت نشده است."
+                        android:text="نتیجه تست Upload هنوز ثبت نشده است."
                         android:textColor="#243B53"
                         android:textSize="14sp"
                         android:lineSpacingExtra="4dp"
@@ -981,7 +1010,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="۳. کیفیت UDP هنگام بارگذاری"
+                        android:text="۲. آزمون Reverse UDP • Download"
                         android:textColor="#087F8C"
                         android:textSize="17sp"
                         android:textStyle="bold" />
@@ -989,7 +1018,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="5dp"
-                        android:text="آزمون با نرخ هدف 10 Mbps اجرا می‌شود تا افت بسته و Jitter در زمان ایجاد بار Upload بررسی شود."
+                        android:text="در حالت Reverse، سرور بسته‌های UDP را به گوشی می‌فرستد؛ افت بسته و Jitter مسیر دانلود از سمت گیرنده اندازه‌گیری می‌شود."
                         android:textColor="#607080"
                         android:textSize="12sp"
                         android:lineSpacingExtra="3dp" />
@@ -998,7 +1027,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="52dp"
                         android:layout_marginTop="12dp"
-                        android:text="شروع آزمون UDP زیر بار Upload"
+                        android:text="شروع تست Reverse (Download)"
                         android:textColor="#FFFFFF"
                         android:backgroundTint="#0E9F9A" />
                     <TextView
@@ -1008,7 +1037,7 @@
                         android:layout_marginTop="10dp"
                         android:padding="14dp"
                         android:background="@drawable/report_card"
-                        android:text="نتیجه آزمون زیر بار هنوز ثبت نشده است."
+                        android:text="نتیجه تست Reverse هنوز ثبت نشده است."
                         android:textColor="#243B53"
                         android:textSize="14sp"
                         android:lineSpacingExtra="4dp"
