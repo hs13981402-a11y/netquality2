@@ -762,6 +762,16 @@ class MainActivity : AppCompatActivity() {
         tvGameResult = label("هنوز آزمونی اجرا نشده است.", 13f, if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF263746.toInt())
         tvGameResult.setTextIsSelectable(true); tvGameResult.setLineSpacing(dp(4).toFloat(), 1.05f)
         resultCard.addView(tvGameResult)
+        val shareGame = Button(this).apply {
+            text = "اشتراک‌گذاری گزارش بازی"
+            isAllCaps = false
+            setOnClickListener {
+                val report = tvGameResult.text.toString()
+                if (report.isNotBlank() && report != "هنوز آزمونی اجرا نشده است.") share(report)
+                else Toast.makeText(this@MainActivity, "ابتدا آزمون را اجرا کنید.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        resultCard.addView(shareGame, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         root.addView(resultCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         root.addView(label("توضیح فنی: آزمون فعلی زمان برقراری TCP را اندازه می‌گیرد. اطلاعات UDP فقط راهنمای پروفایل است؛ UDP معمولاً handshake ندارد و با ارسال ساده نمی‌توان باز بودن پورت را قطعی اعلام کرد. IP سرورهای بازی پویا هستند و پورت‌های پیشنهادی تضمین‌کننده اتصال به سرور مسابقه نیستند.", 11f, 0xFF9A6328.toInt()).apply {
             setPadding(dp(12), dp(12), dp(12), dp(12)); background = card(if (isDarkTheme()) 0xFF382D22.toInt() else 0xFFFFF6E8.toInt())
