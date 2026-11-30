@@ -96,11 +96,11 @@ object GameCaptureAnalyzer {
         val magic = ((u8(data[0]).toLong() shl 24) or (u8(data[1]).toLong() shl 16) or
             (u8(data[2]).toLong() shl 8) or u8(data[3]).toLong())
         val order = when (magic) {
-            0xA1B2C3D4, 0xA1B23C4D -> ByteOrder.BIG_ENDIAN
-            0xD4C3B2A1, 0x4D3CB2A1 -> ByteOrder.LITTLE_ENDIAN
+            0xA1B2C3D4L, 0xA1B23C4DL -> ByteOrder.BIG_ENDIAN
+            0xD4C3B2A1L, 0x4D3CB2A1L -> ByteOrder.LITTLE_ENDIAN
             else -> throw IllegalArgumentException("فرمت فایل PCAP/PCAPNG شناخته نشد.")
         }
-        val nanoPrecision = magic == 0xA1B23C4D || magic == 0x4D3CB2A1
+        val nanoPrecision = magic == 0xA1B23C4DL || magic == 0x4D3CB2A1L
         val b = ByteBuffer.wrap(data).order(order)
         val linkType = b.getInt(20)
         var offset = 24
