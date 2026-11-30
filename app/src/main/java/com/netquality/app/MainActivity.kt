@@ -742,7 +742,7 @@ class MainActivity : AppCompatActivity() {
         }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(22)) }
         root.addView(label("🎮  آزمون کیفیت اتصال بازی", 20f, if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF17324D.toInt(), true))
-        root.addView(label("با انتخاب بازی، مقصد و پورت پیش‌فرض پر می‌شود؛ هر دو قابل ویرایش هستند.", 12f, 0xFF718096.toInt()))
+        root.addView(label("بدون نصب بازی: یک بازی را انتخاب کن تا دسترسی DNS، پاسخ ICMP و اتصال TCP به سرویس رسمی آن بررسی شود.", 12f, 0xFF718096.toInt()))
         val config = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(12), dp(13), dp(14))
             background = card(if (isDarkTheme()) 0xFF17263A.toInt() else 0xFFFFFFFF.toInt())
@@ -752,10 +752,10 @@ class MainActivity : AppCompatActivity() {
         spGameProfile.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
             gameProfiles.map { it.name + "  •  " + it.platform })
         config.addView(spGameProfile, LinearLayout.LayoutParams(-1, dp(50)))
-        config.addView(label("مقصد پیش‌فرض سرویس (IP یا دامنه) — قابل ویرایش", 12f, 0xFF526579.toInt(), true))
+        config.addView(label("دامنه سرویس رسمی بازی — قابل ویرایش", 12f, 0xFF526579.toInt(), true))
         etGameHost = field("دامنه یا IP مقصد", gameProfiles.first().defaultHost)
         config.addView(etGameHost, LinearLayout.LayoutParams(-1, dp(52)))
-        config.addView(label("پورت TCP پیش‌فرض — قابل ویرایش", 12f, 0xFF526579.toInt(), true))
+        config.addView(label("پورت TCP برای بررسی دسترسی سرویس", 12f, 0xFF526579.toInt(), true))
         etGamePort = field("443", gameProfiles.first().tcpPort.toString())
         etGamePort.inputType = android.text.InputType.TYPE_CLASS_NUMBER
         val clearCaptureSelection = object : android.text.TextWatcher {
@@ -778,25 +778,6 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE); backgroundTintList = ColorStateList.valueOf(Color.parseColor("#087F8C"))
         }
         root.addView(btnGameTest, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(14) })
-        val captureCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(14))
-            background = card(if (isDarkTheme()) 0xFF17263A.toInt() else 0xFFFFFFFF.toInt())
-        }
-        captureCard.addView(label("🔎 شناسایی IP و پورت واقعی از فایل ضبط", 14f, 0xFF087F8C.toInt(), true))
-        captureCard.addView(label("فایل PCAP یا PCAPNG را از Wireshark ویندوز یا ابزار ضبط سازگار انتخاب کنید. فقط سربرگ بسته‌ها تحلیل می‌شود؛ محتوای ارتباط ذخیره یا نمایش داده نمی‌شود.", 11f, 0xFF718096.toInt()))
-        val importCaptureButton = Button(this).apply {
-            text = "📂 انتخاب و تحلیل فایل PCAP / PCAPNG"
-            isAllCaps = false
-            setOnClickListener {
-                capturePicker.launch(arrayOf("application/vnd.tcpdump.pcap", "application/x-pcapng", "application/octet-stream", "*/*"))
-            }
-        }
-        captureCard.addView(importCaptureButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        tvGameCaptureSummary = label("هنوز فایلی انتخاب نشده است.", 12f, if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF263746.toInt())
-        captureCard.addView(tvGameCaptureSummary)
-        gameCaptureResults = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        captureCard.addView(gameCaptureResults)
-        root.addView(captureCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         val resultCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(14))
             background = card(if (isDarkTheme()) 0xFF17263A.toInt() else 0xFFFFFFFF.toInt())
@@ -816,7 +797,7 @@ class MainActivity : AppCompatActivity() {
         }
         resultCard.addView(shareGame, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         root.addView(resultCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-        root.addView(label("توضیح فنی: مقصدهای پیش‌فرض، دامنه رسمی ناشر/سرویس برای بررسی دسترسی پایه روی TCP/443 هستند و IP سرور مسابقه محسوب نمی‌شوند. IP سرورهای واقعی بازی پویا و منطقه‌ای‌اند. برای بررسی دقیق گیم‌پلی، IP و پورت سرور مسابقه را دستی وارد کنید؛ آزمون فعلی زمان اتصال TCP را می‌سنجد و UDP را اندازه‌گیری نمی‌کند.", 11f, 0xFF9A6328.toInt()).apply {
+        root.addView(label("محدودیت مهم: ناشر PUBG فهرست عمومی و ثابتی از IP سرورهای مسابقه منتشر نکرده است. این آزمون دسترسی به دامنه رسمی و زیرساخت سرویس/CDN را می‌سنجد، نه پینگ قطعی داخل Match. برای سنجش Match Server باید IP واقعی همان مسابقه در دسترس باشد.", 11f, 0xFF9A6328.toInt()).apply {
             setPadding(dp(12), dp(12), dp(12), dp(12)); background = card(if (isDarkTheme()) 0xFF382D22.toInt() else 0xFFFFF6E8.toInt())
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         panelGame = ScrollView(this).apply { visibility = View.GONE; isFillViewport = true; addView(root) }
@@ -940,56 +921,57 @@ class MainActivity : AppCompatActivity() {
             btnGameTest.text = "▶  شروع آزمون بازی"
             return
         }
-        if (selectedCaptureProtocol == "UDP") {
-            AlertDialog.Builder(this)
-                .setTitle("مقصد UDP انتخاب شده است")
-                .setMessage("این مقصد از ترافیک واقعی PUBG استخراج شده، اما آزمون فعلی فقط TCP Connect را می‌سنجد. اجرای آن روی پورت UDP نتیجه معتبری نمی‌دهد. فعلاً از مقصد TCP استفاده کنید یا منتظر اضافه شدن آزمون فعال UDP سازگار باشید.")
-                .setPositiveButton("متوجه شدم", null)
-                .show()
-            return
-        }
         val host = etGameHost.text.toString().trim()
         val port = etGamePort.text.toString().trim().toIntOrNull()
         if (host.isBlank() || port == null || port !in 1..65535) {
-            Toast.makeText(this, "IP/دامنه و پورت معتبر وارد کنید.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "دامنه/IP و پورت معتبر وارد کنید.", Toast.LENGTH_SHORT).show()
             return
         }
         val profile = gameProfiles.getOrNull(spGameProfile.selectedItemPosition)
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         btnGameTest.text = "■  توقف آزمون"
-        tvGameResult.text = "در حال بررسی " + host + ":" + port + " …"
+        tvGameResult.text = "در حال بررسی DNS، ICMP و TCP برای $host …"
         gameTestJob = lifecycleScope.launch {
-            val samples = ArrayList<Long?>()
             try {
-                repeat(8) { index ->
-                    val ms = withContext(Dispatchers.IO) { Net.tcpOnce(host, port, 3500) }
-                    samples.add(ms?.toLong())
-                    tvGameResult.text = "آزمون " + (index + 1) + " از 8\nموفق: " + samples.count { it != null } + "  •  ناموفق: " + samples.count { it == null } + "\nدر حال جمع‌آوری نمونه‌ها…"
-                    if (index < 7) delay(350)
+                val dnsStart = System.nanoTime()
+                val addresses = withContext(Dispatchers.IO) {
+                    InetAddress.getAllByName(host).mapNotNull { it.hostAddress }.distinct()
                 }
-                val good = samples.filterNotNull()
-                val loss = (samples.size - good.size) * 100.0 / samples.size
-                val avg = if (good.isEmpty()) null else good.average()
-                val sorted = good.sorted()
-                val jitter = if (good.size < 2) null else good.zipWithNext { a, b -> kotlin.math.abs(a - b) }.average()
+                val dnsMs = (System.nanoTime() - dnsStart) / 1_000_000.0
+                tvGameResult.text = "DNS موفق شد؛ در حال سنجش پاسخ ICMP و اتصال TCP…"
+                val ping = withContext(Dispatchers.IO) { Net.icmpPing(host, 5) }
+                val tcp = withContext(Dispatchers.IO) { Net.tcpPing(host, port, 5) }
+                val pingUsable = ping?.received ?: 0
+                val tcpAvg = if (tcp.received > 0) tcp.avg else null
+                val pingLoss = if (pingUsable > 0) ping!!.loss else null
                 val verdict = when {
-                    good.isEmpty() -> "اتصال TCP برقرار نشد؛ میزبان/پورت را بررسی کنید یا ممکن است فایروال پاسخ را مسدود کند."
-                    loss >= 25 -> "پایداری اتصال ضعیف است؛ تعداد تلاش‌های ناموفق زیاد است."
-                    jitter != null && jitter > 30 -> "اتصال برقرار است اما نوسان زمان برقراری TCP بالاست."
-                    else -> "اتصال TCP به مقصد برقرار شد."
+                    addresses.isEmpty() -> "دامنه به IP تبدیل نشد؛ مشکل DNS یا دسترسی به دامنه وجود دارد."
+                    tcp.received == 0 && pingUsable == 0 -> "دامنه resolve شد، اما مقصد به ICMP و TCP پاسخ نداد؛ ممکن است فایروال یا محدودیت سمت سرویس وجود داشته باشد."
+                    pingLoss != null && pingLoss >= 20.0 -> "پاسخ ICMP ناپایدار است؛ نتیجه را با توجه به احتمال محدودسازی ICMP تفسیر کنید."
+                    tcp.received == 0 -> "پاسخ ICMP دریافت شد، اما اتصال TCP به پورت انتخابی برقرار نشد."
+                    else -> "دسترسی پایه به سرویس برقرار است. این نتیجه معادل Ping سرور مسابقه نیست."
                 }
                 tvGameResult.text = buildString {
-                    append("گزارش آزمون بازی\n━━━━━━━━━━━━━━━━━━━━\n")
+                    append("گزارش آزمون اتصال بازی\n━━━━━━━━━━━━━━━━━━━━\n")
                     append("بازی: " + (profile?.name ?: "سفارشی") + "\n")
                     append("پلتفرم: " + (profile?.platform ?: "سفارشی") + "\n")
-                    append("مقصد: " + host + ":" + port + "/TCP\nزمان: " + stamp + "\n\n")
-                    append("تلاش موفق: " + good.size + " از 8\n")
-                    append("عدم برقراری اتصال: " + String.format(Locale.US, "%.1f", loss) + "%\n")
-                    append("میانگین زمان اتصال TCP: " + (avg?.let { String.format(Locale.US, "%.1f ms", it) } ?: "—") + "\n")
-                    append("کمترین / بیشترین: " + (sorted.firstOrNull()?.let { String.format(Locale.US, "%.1f", it) } ?: "—") + " / " + (sorted.lastOrNull()?.let { String.format(Locale.US, "%.1f", it) } ?: "—") + " ms\n")
-                    append("نوسان بین نمونه‌ها: " + (jitter?.let { String.format(Locale.US, "%.1f ms", it) } ?: "قابل محاسبه نیست") + "\n\n")
-                    append("ارزیابی: " + verdict + "\n\n")
-                    append("توجه: زمان TCP شامل برقراری اتصال است و Ping خالص یا تأخیر داخل بازی نیست. برای سنجش گیم‌پلی، IP سرور مسابقه و ابزار UDP پاسخ‌گو لازم است.")
+                    append("دامنه: " + host + "\n")
+                    append("IPهای DNS: " + (addresses.joinToString(", ").ifBlank { "یافت نشد" }) + "\n")
+                    append("پورت بررسی‌شده: " + port + "/TCP\n")
+                    append("زمان: " + stamp + "\n\n")
+                    append("زمان پاسخ DNS: " + String.format(Locale.US, "%.1f ms", dnsMs) + "\n")
+                    append("ICMP: " + if (pingUsable > 0) "دریافت ${ping!!.received} از ${ping.sent} بسته" else "پاسخی دریافت نشد / احتمال مسدود بودن ICMP")
+                    if (pingUsable > 0) {
+                        append("\nمیانگین Ping: " + String.format(Locale.US, "%.1f ms", ping!!.avg))
+                        append("\nکمینه / بیشینه Ping: " + String.format(Locale.US, "%.1f / %.1f ms", ping.min, ping.max))
+                        append("\nJitter: " + String.format(Locale.US, "%.1f ms", ping.jitter))
+                        append("\nICMP Packet Loss: " + String.format(Locale.US, "%.1f%%", ping.loss))
+                    }
+                    append("\n\nTCP Connect: " + tcp.received + " موفق از " + tcp.sent + " تلاش")
+                    append("\nTCP Connect متوسط: " + (tcpAvg?.let { String.format(Locale.US, "%.1f ms", it) } ?: "—"))
+                    append("\nTCP تلاش ناموفق: " + String.format(Locale.US, "%.1f%%", tcp.loss))
+                    append("\n\nارزیابی: " + verdict + "\n\n")
+                    append("توضیح: DNS زمان تبدیل نام به IP است؛ ICMP Ping پاسخ‌گویی IP را می‌سنجد؛ TCP Connect زمان برقراری اتصال به پورت را اندازه می‌گیرد. چون IPهای Match Server پابلیک و ثابت نیستند، این آزمون کیفیت دسترسی به سرویس رسمی/CDN را نشان می‌دهد، نه پینگ قطعی داخل مسابقه.")
                 }
             } catch (e: CancellationException) {
                 tvGameResult.text = "آزمون توسط کاربر متوقف شد."
