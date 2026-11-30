@@ -93,7 +93,8 @@ object GameCaptureAnalyzer {
             u8(data[2]) == 0x0D && u8(data[3]) == 0x0A
 
     private fun parseClassicPcap(data: ByteArray, flows: MutableMap<FlowKey, MutableFlow>): Pair<Int, Int> {
-        val magic = (u8(data[0]) shl 24) or (u8(data[1]) shl 16) or (u8(data[2]) shl 8) or u8(data[3])
+        val magic = ((u8(data[0]).toLong() shl 24) or (u8(data[1]).toLong() shl 16) or
+            (u8(data[2]).toLong() shl 8) or u8(data[3]).toLong())
         val order = when (magic) {
             0xA1B2C3D4, 0xA1B23C4D -> ByteOrder.BIG_ENDIAN
             0xD4C3B2A1, 0x4D3CB2A1 -> ByteOrder.LITTLE_ENDIAN
