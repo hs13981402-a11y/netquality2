@@ -130,6 +130,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnFilterCheck: Button
     private lateinit var panelDns: View
     private lateinit var panelPacketLoss: View
+    private lateinit var panelGame: View
+    private lateinit var etGameHost: EditText
+    private lateinit var etGamePort: EditText
+    private lateinit var etGameCount: EditText
+    private lateinit var tvGameResult: TextView
+    private lateinit var btnGameRun: Button
+    private lateinit var btnGameShare: Button
+    private lateinit var gameProgress: ProgressBar
+    private var lastGameReport: String = ""
     private lateinit var tvUdpLossResult: TextView
     private lateinit var tvUploadLossResult: TextView
     private lateinit var tvTcpUploadResult: TextView
@@ -242,6 +251,14 @@ class MainActivity : AppCompatActivity() {
         btnFilterCheck = findViewById(R.id.btnFilterCheck)
         panelDns = findViewById(R.id.panelDns)
         panelPacketLoss = findViewById(R.id.panelPacketLoss)
+        panelGame = findViewById(R.id.panelGame)
+        etGameHost = findViewById(R.id.etGameHost)
+        etGamePort = findViewById(R.id.etGamePort)
+        etGameCount = findViewById(R.id.etGameCount)
+        tvGameResult = findViewById(R.id.tvGameResult)
+        btnGameRun = findViewById(R.id.btnGameRun)
+        btnGameShare = findViewById(R.id.btnGameShare)
+        gameProgress = findViewById(R.id.gameProgress)
         tvUdpLossResult = findViewById(R.id.tvUdpLossResult)
         tvUploadLossResult = findViewById(R.id.tvUploadLossResult)
         tvTcpUploadResult = findViewById(R.id.tvTcpUploadResult)
@@ -309,6 +326,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.tabFilter).setOnClickListener { showPanel(4) }
         findViewById<Button>(R.id.tabDns).setOnClickListener { showPanel(5) }
         findViewById<Button>(R.id.tabPacketLoss).setOnClickListener { showPanel(6) }
+        findViewById<Button>(R.id.tabGame).setOnClickListener { showPanel(7) }
+        btnGameRun.setOnClickListener { runGameQualityTest() }
+        btnGameShare.setOnClickListener { if (lastGameReport.isNotBlank()) share(lastGameReport) }
         findViewById<Button>(R.id.btnUdpLoss).setOnClickListener { runStandaloneUdpLoss() }
         findViewById<Button>(R.id.btnUploadLoss).setOnClickListener { runUploadUdpLoss() }
         findViewById<Button>(R.id.btnTcpUpload).setOnClickListener { runTcpDirectionTest(reverse = false) }
@@ -510,6 +530,15 @@ class MainActivity : AppCompatActivity() {
                 "اشتراک‌گذاری گزارش بررسی" to "Share diagnostic report",
                 "◎  DNS" to "◎  DNS",
                 "▤  Packet Loss" to "▤  Packet Loss",
+            "🎮  کیفیت گیم" to "🎮  Game Quality",
+            "تحلیل کیفیت اتصال برای بازی آنلاین" to "Online gaming connection quality analysis",
+            "آدرس سرور بازی یا مقصد تست" to "Game server address or test target",
+            "پورت TCP اختیاری؛ برای بررسی زمان برقراری اتصال" to "Optional TCP port; measures connection setup time",
+            "تعداد پروب‌های ICMP (۵ تا ۳۰)" to "ICMP probe count (5 to 30)",
+            "شروع تحلیل کیفیت" to "Start quality analysis",
+            "ارسال گزارش گیم" to "Share gaming report",
+            "نتیجه آزمون پس از اجرا در این قسمت نمایش داده می‌شود." to "Test results will appear here after the run.",
+            "نکته: پینگ ICMP معادل تأخیر داخل بازی نیست. برای سنجش UDP واقعی باید مقصد، پاسخ‌دهنده یا سرور تست سازگار داشته باشد." to "Note: ICMP ping is not the same as in-game latency. Real UDP measurement requires a compatible responder or test server.",
                 "MONITORING" to "MONITORING",
                 "Network monitoring & diagnostics" to "Network monitoring & diagnostics",
                 "تأخیر پاسخ در طول زمان؛ نقاط قرمز نشان‌دهنده بسته‌های بدون پاسخ هستند." to "Response delay over time; red points indicate packets with no reply.",
@@ -606,7 +635,7 @@ class MainActivity : AppCompatActivity() {
         val root = findViewById<View>(android.R.id.content)
         root.setBackgroundColor(page)
         intArrayOf(R.id.panelTest, R.id.panelPlot, R.id.panelSettings, R.id.panelChart,
-            R.id.panelFilter, R.id.panelDns, R.id.panelPacketLoss).forEach {
+            R.id.panelFilter, R.id.panelDns, R.id.panelPacketLoss, R.id.panelGame).forEach {
             findViewById<View>(it)?.setBackgroundColor(page)
         }
         val tabBar = findViewById<View>(R.id.tabTest).parent?.parent as? View
@@ -627,17 +656,18 @@ class MainActivity : AppCompatActivity() {
             val buttons = listOf(R.id.btnStart, R.id.btnHistory, R.id.btnCompareTests, R.id.btnShareTest,
                 R.id.btnPlot, R.id.btnSharePlot, R.id.btnFilterCheck, R.id.btnCompareFilter,
                 R.id.btnShareFilter, R.id.btnDnsLookup, R.id.btnAddDnsServer, R.id.btnUdpLoss,
-                R.id.btnUploadLoss, R.id.btnSave, R.id.btnReset)
+                R.id.btnUploadLoss, R.id.btnSave, R.id.btnReset, R.id.btnGameRun, R.id.btnGameShare)
             buttons.forEach { findViewById<Button>(it)?.apply {
                 backgroundTintList = ColorStateList.valueOf(Color.parseColor("#26364D"))
                 setTextColor(lightText)
             } }
             listOf(R.id.btnStart, R.id.btnPlot, R.id.btnFilterCheck, R.id.btnDnsLookup,
-                R.id.btnUdpLoss, R.id.btnUploadLoss, R.id.btnSave).forEach {
+                R.id.btnUdpLoss, R.id.btnUploadLoss, R.id.btnSave, R.id.btnGameRun).forEach {
                 findViewById<Button>(it)?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#0E9F9A"))
             }
             intArrayOf(R.id.tvStatus, R.id.tvLog, R.id.tvFilterResult, R.id.tvDnsLookupResult,
-                R.id.tvUdpLossResult, R.id.tvUploadLossResult, R.id.tvTable, R.id.tvPlotInfo).forEach {
+                R.id.tvUdpLossResult, R.id.tvUploadLossResult, R.id.tvTable, R.id.tvPlotInfo,
+                R.id.tvGameResult).forEach {
                 findViewById<View>(it)?.setBackgroundColor(Color.parseColor("#162338"))
             }
         }
@@ -654,7 +684,7 @@ class MainActivity : AppCompatActivity() {
         val reportIds = intArrayOf(
             R.id.tvStatus, R.id.tvLog, R.id.tvFilterResult, R.id.tvDnsLookupResult,
             R.id.tvUdpLossResult, R.id.tvUploadLossResult, R.id.tvAndroidConnectivityResult,
-            R.id.tvTable, R.id.tvPlotInfo, R.id.tvPlotPublicIp
+            R.id.tvTable, R.id.tvPlotInfo, R.id.tvPlotPublicIp, R.id.tvGameResult
         )
         reportIds.forEach { id ->
             findViewById<TextView>(id)?.apply {
@@ -686,7 +716,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPanel(i: Int) {
-        val panels = arrayOf(panelTest, panelPlot, panelSettings, panelChart, panelFilter, panelDns, panelPacketLoss)
+        val panels = arrayOf(panelTest, panelPlot, panelSettings, panelChart, panelFilter, panelDns, panelPacketLoss, panelGame)
         panels.forEachIndexed { index, panel ->
             if (index == i) {
                 panel.alpha = 0f
@@ -702,7 +732,7 @@ class MainActivity : AppCompatActivity() {
 
         val dark = isDarkTheme()
         val tabIds = intArrayOf(R.id.tabTest, R.id.tabPlot, R.id.tabSettings, R.id.tabChart,
-            R.id.tabFilter, R.id.tabDns, R.id.tabPacketLoss)
+            R.id.tabFilter, R.id.tabDns, R.id.tabPacketLoss, R.id.tabGame)
         tabIds.forEachIndexed { index, id ->
             findViewById<Button>(id)?.apply {
                 val selected = index == i
@@ -731,6 +761,78 @@ class MainActivity : AppCompatActivity() {
                 (activeTab.left - (horizontal.width - activeTab.width) / 2).coerceAtLeast(0),
                 0
             )
+        }
+    }
+
+
+    // ───────── تحلیل کیفیت اتصال بازی ─────────
+    private fun runGameQualityTest() {
+        if (btnGameRun.isEnabled.not()) return
+        val host = etGameHost.text.toString().trim()
+        val portText = etGamePort.text.toString().trim()
+        val count = etGameCount.text.toString().trim().toIntOrNull() ?: 10
+        val port = if (portText.isBlank()) null else portText.toIntOrNull()
+        if (host.isBlank()) {
+            etGameHost.error = if (isEnglishUi()) "Enter a host or IP" else "آدرس مقصد را وارد کنید"
+            return
+        }
+        if (count !in 5..30) {
+            etGameCount.error = if (isEnglishUi()) "Enter 5 to 30 probes" else "تعداد پروب باید بین ۵ تا ۳۰ باشد"
+            return
+        }
+        if (portText.isNotBlank() && (port == null || port !in 1..65535)) {
+            etGamePort.error = if (isEnglishUi()) "Invalid TCP port" else "پورت TCP معتبر نیست"
+            return
+        }
+
+        btnGameRun.isEnabled = false
+        gameProgress.visibility = View.VISIBLE
+        tvGameResult.text = if (isEnglishUi()) "Running ICMP probes..." else "در حال اجرای پروب‌های ICMP..."
+        lifecycleScope.launch {
+            try {
+                val ping = withContext(Dispatchers.IO) { Net.icmpPing(host, count) }
+                val tcp = if (port != null) {
+                    withContext(Dispatchers.IO) { Net.tcpPing(host, port, minOf(count, 10)) }
+                } else null
+                val english = isEnglishUi()
+                val report = buildString {
+                    append(if (english) "GAME CONNECTION QUALITY REPORT" else "گزارش کیفیت اتصال بازی")
+                    append("\\n").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
+                    append("\\n").append(if (english) "Target: " else "مقصد: ").append(host)
+                    append("\\n").append(if (english) "ICMP probes: " else "تعداد پروب ICMP: ").append(count)
+                    if (ping == null || ping.received == 0) {
+                        append("\\n\\n").append(if (english) "ICMP: No replies. The target may block ICMP or be unreachable." else "ICMP: پاسخی دریافت نشد؛ ممکن است مقصد پاسخ ICMP را مسدود کرده باشد یا در دسترس نباشد.")
+                    } else {
+                        append("\\n\\nICMP")
+                        append("\\n").append(if (english) "Received: " else "دریافتی: ").append(ping.received).append("/").append(ping.sent)
+                        append("\\n").append(if (english) "Packet loss: " else "Packet Loss: ").append(String.format(Locale.US, "%.1f%%", ping.loss))
+                        append("\\n").append(if (english) "Average: " else "میانگین: ").append(String.format(Locale.US, "%.2f ms", ping.avg))
+                        append("\\n").append(if (english) "Minimum / Maximum: " else "حداقل / حداکثر: ").append(String.format(Locale.US, "%.2f / %.2f ms", ping.min, ping.max))
+                        append("\\n").append(if (english) "Jitter (mean absolute delta): " else "Jitter (میانگین اختلاف متوالی): ").append(String.format(Locale.US, "%.2f ms", ping.jitter))
+                    }
+                    if (tcp != null) {
+                        append("\\n\\nTCP PORT ").append(port)
+                        if (tcp.received > 0) {
+                            append("\\n").append(if (english) "Connection success: " else "اتصال موفق: ").append(tcp.received).append("/").append(tcp.sent)
+                            append("\\n").append(if (english) "Average connect time: " else "میانگین زمان برقراری: ").append(String.format(Locale.US, "%.2f ms", tcp.avg))
+                            append("\\n").append(if (english) "Connect failures: " else "عدم موفقیت اتصال: ").append(tcp.sent - tcp.received)
+                        } else {
+                            append("\\n").append(if (english) "TCP connection failed or filtered." else "اتصال TCP برقرار نشد یا پورت فیلتر است.")
+                        }
+                    }
+                    append("\\n\\n").append(if (english)
+                        "Interpretation: ICMP results describe reachability to this target, not the exact game-session latency. TCP connect time only checks the selected TCP port. Neither result represents UDP game packet loss."
+                        else
+                        "تفسیر: نتیجه ICMP فقط وضعیت پاسخ‌گویی این مقصد را نشان می‌دهد و الزاماً تأخیر نشست بازی نیست. تست TCP نیز فقط زمان برقراری اتصال به پورت TCP انتخابی را می‌سنجد. هیچ‌کدام معادل Packet Loss ترافیک UDP بازی نیستند.")
+                }
+                lastGameReport = report
+                tvGameResult.text = report
+            } catch (e: Exception) {
+                tvGameResult.text = (if (isEnglishUi()) "Test failed: " else "اجرای آزمون ناموفق بود: ") + (e.message ?: "Unknown error")
+            } finally {
+                gameProgress.visibility = View.GONE
+                btnGameRun.isEnabled = true
+            }
         }
     }
 
