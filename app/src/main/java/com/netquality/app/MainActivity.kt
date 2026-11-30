@@ -695,19 +695,24 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    private data class GameProfile(val name: String, val platform: String, val tcpPort: Int, val udpInfo: String, val note: String)
+    private data class GameProfile(
+        val name: String, val platform: String, val defaultHost: String,
+        val tcpPort: Int, val udpInfo: String, val note: String
+    )
 
+    // These are publisher/service HTTPS endpoints for a baseline TCP reachability check,
+    // not fixed match-server IPs. Match servers are selected dynamically by game/region.
     private val gameProfiles = listOf(
-        GameProfile("Call of Duty: Mobile", "موبایل", 443, "پورت‌های UDP به نسخه و منطقه وابسته‌اند.", "برای آزمون دقیق، IP سرور واقعی را هنگام بازی استخراج کنید."),
-        GameProfile("PUBG Mobile", "موبایل", 443, "پورت‌های UDP ثابت و یکسانی برای همه مناطق تضمین نمی‌شود.", "IP سرور مسابقه معمولاً پویا است."),
-        GameProfile("Free Fire", "موبایل", 443, "پورت‌های UDP ممکن است با منطقه و نسخه تغییر کنند.", "مقصد واقعی بازی را وارد کنید."),
-        GameProfile("Valorant", "کامپیوتر", 443, "بازه‌های UDP به منطقه و سرویس وابسته‌اند.", "برای تحلیل مسیر، IP دیتاسنتر فعال را وارد کنید."),
-        GameProfile("Counter-Strike 2", "کامپیوتر", 27015, "معمولاً سرورهای بازی از UDP و پورت‌های متغیر استفاده می‌کنند.", "پورت سرورهای Community و Matchmaking متفاوت است."),
-        GameProfile("Dota 2", "کامپیوتر", 27015, "پورت‌های Steam و بازی بر اساس سرویس متفاوت‌اند.", "آدرس مقصد واقعی بازی را وارد کنید."),
-        GameProfile("Fortnite", "کامپیوتر", 443, "بازه‌های UDP بسته به سرویس و پلتفرم فرق می‌کنند.", "IP سرور منطقه‌ای فعال را وارد کنید."),
-        GameProfile("Apex Legends", "کامپیوتر", 443, "پورت‌های UDP بر اساس دیتاسنتر و پلتفرم متغیرند.", "IP دیتاسنتر انتخاب‌شده را وارد کنید."),
-        GameProfile("EA SPORTS FC", "کامپیوتر / کنسول", 3659, "پورت‌های EA به پلتفرم و سرویس وابسته‌اند.", "IP و پورت مقصد دلخواه را می‌توانید دستی وارد کنید."),
-        GameProfile("PlayStation Network", "کنسول", 443, "پورت‌های TCP/UDP سرویس PSN به قابلیت مورد استفاده بستگی دارند.", "این پروفایل فقط برای دسترسی پایه سرویس است.")
+        GameProfile("Call of Duty: Mobile", "موبایل", "www.callofduty.com", 443, "UDP بازی با منطقه و نسخه تغییر می‌کند.", "این مقصد، وب‌سایت رسمی Activision است؛ IP سرور مسابقه ثابت نیست."),
+        GameProfile("PUBG Mobile", "موبایل", "www.pubgmobile.com", 443, "UDP بازی با منطقه و نسخه تغییر می‌کند.", "این مقصد، دامنه رسمی بازی است؛ سرور مسابقه هنگام بازی انتخاب می‌شود."),
+        GameProfile("Free Fire", "موبایل", "ff.garena.com", 443, "پورت‌های UDP به منطقه و نسخه وابسته‌اند.", "این مقصد دامنه سرویس Garena است، نه IP قطعی سرور مسابقه."),
+        GameProfile("Valorant", "کامپیوتر", "playvalorant.com", 443, "ترافیک بازی از UDP و بازه‌های منطقه‌ای استفاده می‌کند.", "این مقصد وب‌سایت رسمی بازی است؛ برای سنجش گیم‌پلی IP سرور مسابقه لازم است."),
+        GameProfile("Counter-Strike 2", "کامپیوتر", "store.steampowered.com", 443, "سرورهای بازی معمولاً UDP هستند و پورت Matchmaking می‌تواند متفاوت باشد.", "این مقصد سرویس Steam برای بررسی دسترسی پایه است؛ پورت 27015 را فقط برای سرور مشخصی که می‌شناسید وارد کنید."),
+        GameProfile("Dota 2", "کامپیوتر", "www.dota2.com", 443, "پورت‌ها و مقصدهای بازی به سرویس Steam و منطقه وابسته‌اند.", "این مقصد وب‌سایت رسمی Dota 2 است؛ IP سرور مسابقه پویاست."),
+        GameProfile("Fortnite", "کامپیوتر", "www.fortnite.com", 443, "ترافیک بازی و پورت‌های UDP به منطقه و پلتفرم وابسته‌اند.", "این مقصد دامنه رسمی Fortnite است، نه سرور مسابقه."),
+        GameProfile("Apex Legends", "کامپیوتر", "www.ea.com", 443, "سرورهای مسابقه بر اساس دیتاسنتر انتخابی تغییر می‌کنند.", "این مقصد سرویس EA برای بررسی دسترسی پایه است."),
+        GameProfile("EA SPORTS FC", "کامپیوتر / کنسول", "www.ea.com", 443, "پورت‌های بازی به پلتفرم و سرویس آنلاین وابسته‌اند.", "این مقصد سرویس EA است؛ سرور مسابقه IP ثابت عمومی ندارد."),
+        GameProfile("PlayStation Network", "کنسول", "www.playstation.com", 443, "پورت‌های TCP/UDP سرویس PSN به قابلیت مورد استفاده بستگی دارند.", "این مقصد وب‌سایت رسمی PlayStation برای بررسی دسترسی پایه است.")
     )
 
     private fun setupGamePanel() {
@@ -727,7 +732,7 @@ class MainActivity : AppCompatActivity() {
         }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(22)) }
         root.addView(label("🎮  آزمون کیفیت اتصال بازی", 20f, if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF17324D.toInt(), true))
-        root.addView(label("بازی را انتخاب کنید و IP یا دامنه سرور واقعی را وارد کنید.", 12f, 0xFF718096.toInt()))
+        root.addView(label("با انتخاب بازی، مقصد و پورت پیش‌فرض پر می‌شود؛ هر دو قابل ویرایش هستند.", 12f, 0xFF718096.toInt()))
         val config = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(12), dp(13), dp(14))
             background = card(if (isDarkTheme()) 0xFF17263A.toInt() else 0xFFFFFFFF.toInt())
@@ -737,11 +742,11 @@ class MainActivity : AppCompatActivity() {
         spGameProfile.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
             gameProfiles.map { it.name + "  •  " + it.platform })
         config.addView(spGameProfile, LinearLayout.LayoutParams(-1, dp(50)))
-        config.addView(label("آدرس سرور (IP یا دامنه)", 12f, 0xFF526579.toInt(), true))
-        etGameHost = field("مثلاً 1.1.1.1 یا game.example.com")
+        config.addView(label("مقصد پیش‌فرض سرویس (IP یا دامنه) — قابل ویرایش", 12f, 0xFF526579.toInt(), true))
+        etGameHost = field("دامنه یا IP مقصد", gameProfiles.first().defaultHost)
         config.addView(etGameHost, LinearLayout.LayoutParams(-1, dp(52)))
-        config.addView(label("پورت TCP برای بررسی اتصال", 12f, 0xFF526579.toInt(), true))
-        etGamePort = field("443", "443")
+        config.addView(label("پورت TCP پیش‌فرض — قابل ویرایش", 12f, 0xFF526579.toInt(), true))
+        etGamePort = field("443", gameProfiles.first().tcpPort.toString())
         etGamePort.inputType = android.text.InputType.TYPE_CLASS_NUMBER
         config.addView(etGamePort, LinearLayout.LayoutParams(-1, dp(52)))
         tvGameProtocolInfo = label("", 11f, 0xFF718096.toInt())
@@ -773,25 +778,35 @@ class MainActivity : AppCompatActivity() {
         }
         resultCard.addView(shareGame, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         root.addView(resultCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-        root.addView(label("توضیح فنی: آزمون فعلی زمان برقراری TCP را اندازه می‌گیرد. اطلاعات UDP فقط راهنمای پروفایل است؛ UDP معمولاً handshake ندارد و با ارسال ساده نمی‌توان باز بودن پورت را قطعی اعلام کرد. IP سرورهای بازی پویا هستند و پورت‌های پیشنهادی تضمین‌کننده اتصال به سرور مسابقه نیستند.", 11f, 0xFF9A6328.toInt()).apply {
+        root.addView(label("توضیح فنی: مقصدهای پیش‌فرض، دامنه رسمی ناشر/سرویس برای بررسی دسترسی پایه روی TCP/443 هستند و IP سرور مسابقه محسوب نمی‌شوند. IP سرورهای واقعی بازی پویا و منطقه‌ای‌اند. برای بررسی دقیق گیم‌پلی، IP و پورت سرور مسابقه را دستی وارد کنید؛ آزمون فعلی زمان اتصال TCP را می‌سنجد و UDP را اندازه‌گیری نمی‌کند.", 11f, 0xFF9A6328.toInt()).apply {
             setPadding(dp(12), dp(12), dp(12), dp(12)); background = card(if (isDarkTheme()) 0xFF382D22.toInt() else 0xFFFFF6E8.toInt())
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         panelGame = ScrollView(this).apply { visibility = View.GONE; isFillViewport = true; addView(root) }
         (panelTest.parent as? android.widget.FrameLayout)?.addView(panelGame, android.widget.FrameLayout.LayoutParams(-1, -1))
         val strip = findViewById<Button>(R.id.tabSettings).parent as? LinearLayout
         val tab = Button(this).apply {
-            id = R.id.tabGame; text = "🎮  Game"; isAllCaps = false; textSize = 12f; minWidth = dp(88); minHeight = dp(44)
+            id = R.id.tabGame; text = if (isEnglishUi()) "🎮  Game" else "🎮  گیم"; isAllCaps = false; textSize = 12f; minWidth = dp(88); minHeight = dp(44)
             setTextColor(if (isDarkTheme()) Color.WHITE else Color.DKGRAY)
             backgroundTintList = ColorStateList.valueOf(if (isDarkTheme()) Color.parseColor("#26364D") else Color.parseColor("#EAF0F6"))
             setOnClickListener { showPanel(7) }
         }
-        strip?.addView(tab, LinearLayout.LayoutParams(-2, dp(44)).apply { marginStart = dp(5); marginEnd = dp(6) })
+        if (strip != null) {
+            val settingsTab = strip.findViewById<Button>(R.id.tabSettings)
+            val settingsIndex = strip.indexOfChild(settingsTab).takeIf { it >= 0 } ?: strip.childCount
+            strip.addView(tab, settingsIndex, LinearLayout.LayoutParams(-2, dp(44)).apply {
+                marginStart = dp(5); marginEnd = dp(6)
+            })
+        }
         spGameProfile.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 val p = gameProfiles[position]
+                etGameHost.setText(p.defaultHost)
                 etGamePort.setText(p.tcpPort.toString())
-                tvGameProtocolInfo.text = "پلتفرم: " + p.platform + "\nراهنمای UDP: " + p.udpInfo + "\n" + p.note
+                tvGameProtocolInfo.text = "پلتفرم: " + p.platform +
+                    "\nمقصد پیش‌فرض TCP: " + p.defaultHost + ":" + p.tcpPort +
+                    "\nراهنمای UDP: " + p.udpInfo + "\n" + p.note +
+                    "\nتوجه: آزمون TCP دسترسی به این مقصد را می‌سنجد، نه Ping یا تأخیر داخل مسابقه را."
             }
         }
         btnGameTest.setOnClickListener { runGameConnectivityTest() }
@@ -2410,27 +2425,36 @@ class MainActivity : AppCompatActivity() {
                     text = row.label; textSize = 13f; setTextColor(0xFF17324D.toInt())
                     setTypeface(typeface, Typeface.BOLD)
                 })
+                val columns = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.TOP
+                }
                 names.forEachIndexed { i, name ->
                     val missing = row.values[i] == "در این تست ثبت نشده"
-                    val valueRow = LinearLayout(this).apply {
+                    val valueCell = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
-                        setPadding(dp(10), dp(7), dp(10), dp(7))
-                        background = rounded(if (missing) 0xFFFFF7E9.toInt() else 0xFFF3F7FA.toInt(), radius = 9)
+                        gravity = android.view.Gravity.CENTER
+                        setPadding(dp(4), dp(7), dp(4), dp(7))
+                        background = rounded(if (missing) 0xFFFFF7E9.toInt() else 0xFFF3F7FA.toInt(), radius = 8)
                     }
-                    valueRow.addView(TextView(this).apply {
-                        text = name; textSize = 10f
+                    valueCell.addView(TextView(this).apply {
+                        text = "#${i + 1}"; textSize = 9f
                         setTextColor(palette[i % palette.size])
                         setTypeface(typeface, Typeface.BOLD)
                     })
-                    valueRow.addView(TextView(this).apply {
-                        text = row.values[i]; textSize = 12f
+                    valueCell.addView(TextView(this).apply {
+                        text = row.values[i]; textSize = 10.5f
+                        gravity = android.view.Gravity.CENTER
                         setTextColor(if (missing) 0xFF9A5B20.toInt() else 0xFF34495E.toInt())
-                        setPadding(0, dp(2), 0, 0)
+                        setPadding(0, dp(3), 0, 0)
                     })
-                    card.addView(valueRow, LinearLayout.LayoutParams(-1, -2).apply {
-                        topMargin = dp(7)
+                    columns.addView(valueCell, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        marginStart = dp(3); marginEnd = dp(3)
                     })
                 }
+                card.addView(columns, LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = dp(7)
+                })
                 body.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
                     bottomMargin = dp(8)
                 })
