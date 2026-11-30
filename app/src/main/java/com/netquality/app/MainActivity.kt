@@ -721,7 +721,7 @@ class MainActivity : AppCompatActivity() {
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
         fun field(h: String, value: String = "") = EditText(this).apply {
-            hint = h; setText(value); singleLine = true; textSize = 14f
+            hint = h; setText(value); setSingleLine(true); textSize = 14f
             setPadding(dp(12), dp(9), dp(12), dp(9)); background = card(if (isDarkTheme()) 0xFF1D2C40.toInt() else 0xFFF7FAFC.toInt())
             setTextColor(if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF172B43.toInt())
         }
