@@ -797,30 +797,30 @@ class MainActivity : AppCompatActivity() {
                 val english = isEnglishUi()
                 val report = buildString {
                     append(if (english) "GAME CONNECTION QUALITY REPORT" else "گزارش کیفیت اتصال بازی")
-                    append("\\n").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
-                    append("\\n").append(if (english) "Target: " else "مقصد: ").append(host)
-                    append("\\n").append(if (english) "ICMP probes: " else "تعداد پروب ICMP: ").append(count)
+                    append("\n").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
+                    append("\n").append(if (english) "Target: " else "مقصد: ").append(host)
+                    append("\n").append(if (english) "ICMP probes: " else "تعداد پروب ICMP: ").append(count)
                     if (ping == null || ping.received == 0) {
-                        append("\\n\\n").append(if (english) "ICMP: No replies. The target may block ICMP or be unreachable." else "ICMP: پاسخی دریافت نشد؛ ممکن است مقصد پاسخ ICMP را مسدود کرده باشد یا در دسترس نباشد.")
+                        append("\n\n").append(if (english) "ICMP: No replies. The target may block ICMP or be unreachable." else "ICMP: پاسخی دریافت نشد؛ ممکن است مقصد پاسخ ICMP را مسدود کرده باشد یا در دسترس نباشد.")
                     } else {
-                        append("\\n\\nICMP")
-                        append("\\n").append(if (english) "Received: " else "دریافتی: ").append(ping.received).append("/").append(ping.sent)
-                        append("\\n").append(if (english) "Packet loss: " else "Packet Loss: ").append(String.format(Locale.US, "%.1f%%", ping.loss))
-                        append("\\n").append(if (english) "Average: " else "میانگین: ").append(String.format(Locale.US, "%.2f ms", ping.avg))
-                        append("\\n").append(if (english) "Minimum / Maximum: " else "حداقل / حداکثر: ").append(String.format(Locale.US, "%.2f / %.2f ms", ping.min, ping.max))
-                        append("\\n").append(if (english) "Jitter (mean absolute delta): " else "Jitter (میانگین اختلاف متوالی): ").append(String.format(Locale.US, "%.2f ms", ping.jitter))
+                        append("\n\nICMP")
+                        append("\n").append(if (english) "Received: " else "دریافتی: ").append(ping.received).append("/").append(ping.sent)
+                        append("\n").append(if (english) "Packet loss: " else "Packet Loss: ").append(String.format(Locale.US, "%.1f%%", ping.loss))
+                        append("\n").append(if (english) "Average: " else "میانگین: ").append(String.format(Locale.US, "%.2f ms", ping.avg))
+                        append("\n").append(if (english) "Minimum / Maximum: " else "حداقل / حداکثر: ").append(String.format(Locale.US, "%.2f / %.2f ms", ping.min, ping.max))
+                        append("\n").append(if (english) "Jitter (mean absolute delta): " else "Jitter (میانگین اختلاف متوالی): ").append(String.format(Locale.US, "%.2f ms", ping.jitter))
                     }
                     if (tcp != null) {
-                        append("\\n\\nTCP PORT ").append(port)
+                        append("\n\nTCP PORT ").append(port)
                         if (tcp.received > 0) {
-                            append("\\n").append(if (english) "Connection success: " else "اتصال موفق: ").append(tcp.received).append("/").append(tcp.sent)
-                            append("\\n").append(if (english) "Average connect time: " else "میانگین زمان برقراری: ").append(String.format(Locale.US, "%.2f ms", tcp.avg))
-                            append("\\n").append(if (english) "Connect failures: " else "عدم موفقیت اتصال: ").append(tcp.sent - tcp.received)
+                            append("\n").append(if (english) "Connection success: " else "اتصال موفق: ").append(tcp.received).append("/").append(tcp.sent)
+                            append("\n").append(if (english) "Average connect time: " else "میانگین زمان برقراری: ").append(String.format(Locale.US, "%.2f ms", tcp.avg))
+                            append("\n").append(if (english) "Connect failures: " else "عدم موفقیت اتصال: ").append(tcp.sent - tcp.received)
                         } else {
-                            append("\\n").append(if (english) "TCP connection failed or filtered." else "اتصال TCP برقرار نشد یا پورت فیلتر است.")
+                            append("\n").append(if (english) "TCP connection failed or filtered." else "اتصال TCP برقرار نشد یا پورت فیلتر است.")
                         }
                     }
-                    append("\\n\\n").append(if (english)
+                    append("\n\n").append(if (english)
                         "Interpretation: ICMP results describe reachability to this target, not the exact game-session latency. TCP connect time only checks the selected TCP port. Neither result represents UDP game packet loss."
                         else
                         "تفسیر: نتیجه ICMP فقط وضعیت پاسخ‌گویی این مقصد را نشان می‌دهد و الزاماً تأخیر نشست بازی نیست. تست TCP نیز فقط زمان برقراری اتصال به پورت TCP انتخابی را می‌سنجد. هیچ‌کدام معادل Packet Loss ترافیک UDP بازی نیستند.")
