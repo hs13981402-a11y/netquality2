@@ -2479,7 +2479,43 @@ class MainActivity : AppCompatActivity() {
         graphLarge.data = selected.hist.toList()
         graphJitter.data = selected.jitterHist.toList()
         graphLoss.data = selected.lossHist.toList()
-        lastPlotReport = "گزارش Traceroute / PingPlotter\n$header\n\n$table\n\nمیانگین RTT: ${f0(selected.avg)} ms\nJitter میانگین: ${f0(avgJitter)} ms\nPacket Loss: ${f1(selected.loss)}%\nIP عمومی (WAN) در سربرگ گزارش ثبت شده است."
+        lastPlotReport = buildPlotShareReport(header, stats, avgJitter)
+    }
+
+    private fun buildPlotShareReport(header: String, stats: List<HopStat>, avgJitter: Double): String = buildString {
+        val en = isEnglishUi()
+        val destination = stats.lastOrNull()
+        append(if (en) "NETQUALITY • TRACEROUTE REPORT\\n" else "NETQUALITY • گزارش مسیر‌یابی شبکه\\n")
+        append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n")
+        append(header.replace("مقصد:", if (en) "Destination:" else "مقصد:"))
+        append("\\n")
+        append(if (en) "HOP DETAILS" else "\\nجزئیات مسیر (Hop Details)")
+        append("\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n")
+        stats.forEachIndexed { index, hop ->
+            append(if (en) "HOP %02d".format(Locale.US, index + 1) else "هاپ %02d".format(Locale.US, index + 1))
+            append("\\n")
+            append((if (en) "IP: " else "آدرس IP: ") + (hop.ip ?: if (en) "No response" else "بدون پاسخ"))
+            append("\\n")
+            append((if (en) "Packet Loss: " else "Packet Loss: ") + f1(hop.loss) + "%")
+            append("\\n")
+            append((if (en) "Average RTT: " else "میانگین RTT: ") + (if (hop.recv == 0) "—" else f0(hop.avg) + " ms"))
+            append("\\n")
+            append((if (en) "Last RTT: " else "آخرین RTT: ") + (if (hop.recv == 0) "—" else f0(hop.last) + " ms"))
+            if (index != stats.lastIndex) append("\\n────────────────────────────\\n")
+            else append("\\n")
+        }
+        append("\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n")
+        append(if (en) "END-TO-END SUMMARY" else "خلاصه وضعیت مقصد (End-to-End)")
+        append("\\n")
+        append((if (en) "Average RTT: " else "میانگین RTT مقصد: ") + (destination?.takeIf { it.recv > 0 }?.let { f0(it.avg) + " ms" } ?: "—"))
+        append("\\n")
+        append((if (en) "Average Jitter: " else "Jitter میانگین مقصد: ") + f0(avgJitter) + " ms")
+        append("\\n")
+        append((if (en) "Packet Loss: " else "Packet Loss مقصد: ") + (destination?.let { f1(it.loss) } ?: "0.0") + "%")
+        append("\\n")
+        append(if (en) "Note: Loss is calculated separately for each hop. Intermediate routers may limit ICMP replies; loss at one hop alone does not prove end-to-end packet loss." else "نکته: Loss برای هر هاپ جداگانه محاسبه می‌شود. بعضی روترهای میانی پاسخ ICMP را محدود می‌کنند؛ بنابراین Loss یک هاپ به‌تنهایی به معنی افت بسته در کل مسیر نیست.")
+        append("\\n")
+        append(if (en) "WAN public IP is included in the report header." else "IP عمومی (WAN) در سربرگ گزارش درج شده است.")
     }
 
     private fun spark(h: List<Double>): String {
