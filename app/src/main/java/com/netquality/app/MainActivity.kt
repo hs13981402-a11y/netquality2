@@ -758,6 +758,15 @@ class MainActivity : AppCompatActivity() {
         config.addView(label("پورت TCP پیش‌فرض — قابل ویرایش", 12f, 0xFF526579.toInt(), true))
         etGamePort = field("443", gameProfiles.first().tcpPort.toString())
         etGamePort.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        val clearCaptureSelection = object : android.text.TextWatcher {
+            override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
+                selectedCaptureProtocol = null
+            }
+            override fun afterTextChanged(editable: android.text.Editable?) = Unit
+        }
+        etGameHost.addTextChangedListener(clearCaptureSelection)
+        etGamePort.addTextChangedListener(clearCaptureSelection)
         config.addView(etGamePort, LinearLayout.LayoutParams(-1, dp(52)))
         tvGameProtocolInfo = label("", 11f, 0xFF718096.toInt())
         tvGameProtocolInfo.setPadding(dp(10), dp(9), dp(10), dp(9))
@@ -830,6 +839,7 @@ class MainActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 val p = gameProfiles[position]
+                selectedCaptureProtocol = null
                 etGameHost.setText(p.defaultHost)
                 etGamePort.setText(p.tcpPort.toString())
                 tvGameProtocolInfo.text = "پلتفرم: " + p.platform +
