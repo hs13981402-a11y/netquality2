@@ -11,8 +11,8 @@ android {
         applicationId = "com.netquality.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 13
-        versionName = "2.8"
+        versionCode = 14
+        versionName = "2.9"
     }
     packaging {
         jniLibs {
