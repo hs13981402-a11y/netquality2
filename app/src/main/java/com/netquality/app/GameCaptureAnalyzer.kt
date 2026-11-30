@@ -99,6 +99,7 @@ object GameCaptureAnalyzer {
             0xD4C3B2A1, 0x4D3CB2A1 -> ByteOrder.LITTLE_ENDIAN
             else -> throw IllegalArgumentException("فرمت فایل PCAP/PCAPNG شناخته نشد.")
         }
+        val nanoPrecision = magic == 0xA1B23C4D || magic == 0x4D3CB2A1
         val b = ByteBuffer.wrap(data).order(order)
         val linkType = b.getInt(20)
         var offset = 24
@@ -111,7 +112,8 @@ object GameCaptureAnalyzer {
             if (captured < 0 || captured > data.size - offset - 16) break
             val packetOffset = offset + 16
             read++
-            if (parseFrame(data, packetOffset, captured, linkType, sec * 1000L + fraction / 1000L, flows)) parsed++
+            val fractionMillis = if (nanoPrecision) fraction / 1_000_000L else fraction / 1_000L
+            if (parseFrame(data, packetOffset, captured, linkType, sec * 1000L + fractionMillis, flows)) parsed++
             offset = packetOffset + captured
         }
         return read to parsed
@@ -209,6 +211,7 @@ object GameCaptureAnalyzer {
         var dstIp: String
         var protocolNumber: Int
         var ipHeaderLength: Int
+        var ipPacketBytes: Int
         if (etherType == 0x0800) {
             if (remaining < 20 || (u8(data[pos]) ushr 4) != 4) return false
             ipHeaderLength = (u8(data[pos]) and 0x0f) * 4
@@ -219,7 +222,8 @@ object GameCaptureAnalyzer {
             srcIp = ipv4(data, pos + 12)
             dstIp = ipv4(data, pos + 16)
             val totalLength = u16(data, pos + 2)
-            remaining = minOf(remaining, totalLength)
+            ipPacketBytes = minOf(remaining, totalLength)
+            remaining = ipPacketBytes
             pos += ipHeaderLength
             remaining -= ipHeaderLength
         } else if (etherType == 0x86DD) {
@@ -227,7 +231,8 @@ object GameCaptureAnalyzer {
             protocolNumber = u8(data[pos + 6])
             srcIp = ipv6(data, pos + 8)
             dstIp = ipv6(data, pos + 24)
-            remaining = minOf(remaining, 40 + u16(data, pos + 4))
+            ipPacketBytes = minOf(remaining, 40 + u16(data, pos + 4))
+            remaining = ipPacketBytes
             pos += 40
             remaining -= 40
             // Extension headers are intentionally not followed in this first parser version.
@@ -252,13 +257,12 @@ object GameCaptureAnalyzer {
         if (remotePort == 0 || remoteIp == "0.0.0.0" || remoteIp == "::") return false
         val key = FlowKey(remoteIp, remotePort, protocol)
         val flow = flows.getOrPut(key) { MutableFlow() }
-        val ipBytes = if (etherType == 0x0800) u16(data, start + if (linkType == 1) 16 else 2) else remaining
         if (outgoing) {
             flow.sentPackets++
-            flow.sentBytes += max(0, ipBytes).toLong()
+            flow.sentBytes += ipPacketBytes.toLong()
         } else {
             flow.receivedPackets++
-            flow.receivedBytes += max(0, ipBytes).toLong()
+            flow.receivedBytes += ipPacketBytes.toLong()
         }
         flow.firstMillis = minOf(flow.firstMillis, timeMillis)
         flow.lastMillis = max(flow.lastMillis, timeMillis)
