@@ -139,6 +139,19 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp" />
 
+
+            <Button
+                android:id="@+id/tabGame"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
+                android:minWidth="104dp"
+                android:text="🎮  کیفیت گیم"
+                android:textSize="12sp"
+                android:textColor="#DCE8F4"
+                android:background="@drawable/tab_pill"
+                android:insetTop="0dp"
+                android:insetBottom="0dp" />
             <Button
                 android:id="@+id/tabSettings"
                 android:layout_width="wrap_content"
@@ -1154,6 +1167,141 @@
                     android:padding="10dp" />
             </LinearLayout>
         </ScrollView>
+
+        <!-- ───────── پنل تحلیل کیفیت بازی ───────── -->
+        <ScrollView
+            android:id="@+id/panelGame"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone"
+            android:fillViewport="true"
+            android:clipToPadding="false">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="تحلیل کیفیت اتصال برای بازی آنلاین"
+                    android:textColor="#087F8C"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="پایش پاسخ‌گویی مقصد، نوسان تأخیر و زمان برقراری اتصال TCP؛ بدون نمایش Packet Loss ساختگی برای UDP."
+                    android:textColor="#607080"
+                    android:textSize="13sp"
+                    android:lineSpacingExtra="3dp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/panel_card">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="تنظیمات آزمون"
+                        android:textColor="#087F8C"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+                    <EditText
+                        android:id="@+id/etGameHost"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:hint="آدرس سرور بازی یا مقصد تست"
+                        android:inputType="textUri"
+                        android:singleLine="true"
+                        android:text="1.1.1.1"
+                        android:textDirection="ltr"
+                        android:layoutDirection="ltr"
+                        android:background="@drawable/input_card"
+                        android:padding="12dp"
+                        android:minHeight="52dp" />
+                    <EditText
+                        android:id="@+id/etGamePort"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:hint="پورت TCP اختیاری؛ برای بررسی زمان برقراری اتصال"
+                        android:inputType="number"
+                        android:singleLine="true"
+                        android:textDirection="ltr"
+                        android:layoutDirection="ltr"
+                        android:background="@drawable/input_card"
+                        android:padding="12dp"
+                        android:minHeight="52dp" />
+                    <EditText
+                        android:id="@+id/etGameCount"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:hint="تعداد پروب‌های ICMP (۵ تا ۳۰)"
+                        android:inputType="number"
+                        android:singleLine="true"
+                        android:text="10"
+                        android:textDirection="ltr"
+                        android:layoutDirection="ltr"
+                        android:background="@drawable/input_card"
+                        android:padding="12dp"
+                        android:minHeight="52dp" />
+                    <Button
+                        android:id="@+id/btnGameRun"
+                        android:layout_width="match_parent"
+                        android:layout_height="54dp"
+                        android:layout_marginTop="12dp"
+                        android:text="شروع تحلیل کیفیت"
+                        android:textColor="#FFFFFF"
+                        android:textStyle="bold"
+                        android:backgroundTint="#0E9F9A" />
+                    <ProgressBar
+                        android:id="@+id/gameProgress"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:indeterminate="true"
+                        android:visibility="gone" />
+                </LinearLayout>
+                <TextView
+                    android:id="@+id/tvGameResult"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:padding="16dp"
+                    android:background="@drawable/report_card"
+                    android:text="نتیجه آزمون پس از اجرا در این قسمت نمایش داده می‌شود."
+                    android:textColor="#243B53"
+                    android:textSize="14sp"
+                    android:lineSpacingExtra="6dp"
+                    android:textIsSelectable="true"
+                    android:elevation="1dp" />
+                <Button
+                    android:id="@+id/btnGameShare"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="10dp"
+                    android:text="ارسال گزارش گیم"
+                    android:textColor="#087F8C"
+                    android:backgroundTint="#E6F4F4" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:padding="10dp"
+                    android:text="نکته: پینگ ICMP معادل تأخیر داخل بازی نیست. برای سنجش UDP واقعی باید مقصد، پاسخ‌دهنده یا سرور تست سازگار داشته باشد."
+                    android:textColor="#607080"
+                    android:textSize="12sp"
+                    android:lineSpacingExtra="3dp" />
+            </LinearLayout>
+        </ScrollView>
+
         <!-- ───────── پنل تنظیمات ───────── -->
         <ScrollView
             android:id="@+id/panelSettings"
