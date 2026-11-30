@@ -130,6 +130,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnFilterCheck: Button
     private lateinit var panelDns: View
     private lateinit var panelPacketLoss: View
+    private lateinit var panelGame: ScrollView
+    private lateinit var spGameProfile: Spinner
+    private lateinit var etGameHost: EditText
+    private lateinit var etGamePort: EditText
+    private lateinit var tvGameProtocolInfo: TextView
+    private lateinit var tvGameResult: TextView
+    private lateinit var btnGameTest: Button
+    private var gameTestJob: Job? = null
     private lateinit var tvUdpLossResult: TextView
     private lateinit var tvUploadLossResult: TextView
     private lateinit var tvTcpUploadResult: TextView
@@ -344,6 +352,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSave).setOnClickListener { saveSettings() }
         findViewById<Button>(R.id.btnReset).setOnClickListener { resetSettings() }
         loadSettings()
+        setupGamePanel()
         setupAppearanceSettings()
         applyUiLanguage()
         applyAppearanceColors()
@@ -685,8 +694,161 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    private data class GameProfile(val name: String, val platform: String, val tcpPort: Int, val udpInfo: String, val note: String)
+
+    private val gameProfiles = listOf(
+        GameProfile("Call of Duty: Mobile", "موبایل", 443, "پورت‌های UDP به نسخه و منطقه وابسته‌اند.", "برای آزمون دقیق، IP سرور واقعی را هنگام بازی استخراج کنید."),
+        GameProfile("PUBG Mobile", "موبایل", 443, "پورت‌های UDP ثابت و یکسانی برای همه مناطق تضمین نمی‌شود.", "IP سرور مسابقه معمولاً پویا است."),
+        GameProfile("Free Fire", "موبایل", 443, "پورت‌های UDP ممکن است با منطقه و نسخه تغییر کنند.", "مقصد واقعی بازی را وارد کنید."),
+        GameProfile("Valorant", "کامپیوتر", 443, "بازه‌های UDP به منطقه و سرویس وابسته‌اند.", "برای تحلیل مسیر، IP دیتاسنتر فعال را وارد کنید."),
+        GameProfile("Counter-Strike 2", "کامپیوتر", 27015, "معمولاً سرورهای بازی از UDP و پورت‌های متغیر استفاده می‌کنند.", "پورت سرورهای Community و Matchmaking متفاوت است."),
+        GameProfile("Dota 2", "کامپیوتر", 27015, "پورت‌های Steam و بازی بر اساس سرویس متفاوت‌اند.", "آدرس مقصد واقعی بازی را وارد کنید."),
+        GameProfile("Fortnite", "کامپیوتر", 443, "بازه‌های UDP بسته به سرویس و پلتفرم فرق می‌کنند.", "IP سرور منطقه‌ای فعال را وارد کنید."),
+        GameProfile("Apex Legends", "کامپیوتر", 443, "پورت‌های UDP بر اساس دیتاسنتر و پلتفرم متغیرند.", "IP دیتاسنتر انتخاب‌شده را وارد کنید."),
+        GameProfile("EA SPORTS FC", "کامپیوتر / کنسول", 3659, "پورت‌های EA به پلتفرم و سرویس وابسته‌اند.", "IP و پورت مقصد دلخواه را می‌توانید دستی وارد کنید."),
+        GameProfile("PlayStation Network", "کنسول", 443, "پورت‌های TCP/UDP سرویس PSN به قابلیت مورد استفاده بستگی دارند.", "این پروفایل فقط برای دسترسی پایه سرویس است.")
+    )
+
+    private fun setupGamePanel() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        fun card(color: Int) = android.graphics.drawable.GradientDrawable().apply {
+            setColor(color); cornerRadius = dp(15).toFloat(); setStroke(dp(1), 0xFFE1E8F0.toInt())
+        }
+        fun label(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+            text = t; textSize = size; setTextColor(color); setPadding(dp(3), dp(5), dp(3), dp(5))
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+        fun field(h: String, value: String = "") = EditText(this).apply {
+            hint = h; setText(value); singleLine = true; textSize = 14f
+            setPadding(dp(12), dp(9), dp(12), dp(9)); background = card(if (isDarkTheme()) 0xFF1D2C40.toInt() else 0xFFF7FAFC.toInt())
+            setTextColor(if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF172B43.toInt())
+        }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(22)) }
+        root.addView(label("🎮  آزمون کیفیت اتصال بازی", 20f, if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF17324D.toInt(), true))
+        root.addView(label("بازی را انتخاب کنید و IP یا دامنه سرور واقعی را وارد کنید.", 12f, 0xFF718096.toInt()))
+        val config = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(12), dp(13), dp(14))
+            background = card(if (isDarkTheme()) 0xFF17263A.toInt() else 0xFFFFFFFF.toInt())
+        }
+        config.addView(label("انتخاب بازی / پلتفرم", 13f, 0xFF087F8C.toInt(), true))
+        spGameProfile = Spinner(this)
+        spGameProfile.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            gameProfiles.map { it.name + "  •  " + it.platform })
+        config.addView(spGameProfile, LinearLayout.LayoutParams(-1, dp(50)))
+        config.addView(label("آدرس سرور (IP یا دامنه)", 12f, 0xFF526579.toInt(), true))
+        etGameHost = field("مثلاً 1.1.1.1 یا game.example.com")
+        config.addView(etGameHost, LinearLayout.LayoutParams(-1, dp(52)))
+        config.addView(label("پورت TCP برای بررسی اتصال", 12f, 0xFF526579.toInt(), true))
+        etGamePort = field("443", "443")
+        etGamePort.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        config.addView(etGamePort, LinearLayout.LayoutParams(-1, dp(52)))
+        tvGameProtocolInfo = label("", 11f, 0xFF718096.toInt())
+        tvGameProtocolInfo.setPadding(dp(10), dp(9), dp(10), dp(9))
+        tvGameProtocolInfo.background = card(if (isDarkTheme()) 0xFF20344A.toInt() else 0xFFF0F6FA.toInt())
+        config.addView(tvGameProtocolInfo, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        root.addView(config, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        btnGameTest = Button(this).apply {
+            text = "▶  شروع آزمون بازی"; isAllCaps = false; textSize = 15f; minHeight = dp(54)
+            setTextColor(Color.WHITE); backgroundTintList = ColorStateList.valueOf(Color.parseColor("#087F8C"))
+        }
+        root.addView(btnGameTest, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(14) })
+        val resultCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = card(if (isDarkTheme()) 0xFF17263A.toInt() else 0xFFFFFFFF.toInt())
+        }
+        resultCard.addView(label("نتیجه آزمون", 14f, 0xFF087F8C.toInt(), true))
+        tvGameResult = label("هنوز آزمونی اجرا نشده است.", 13f, if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF263746.toInt())
+        tvGameResult.setTextIsSelectable(true); tvGameResult.setLineSpacing(dp(4).toFloat(), 1.05f)
+        resultCard.addView(tvGameResult)
+        root.addView(resultCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        root.addView(label("توضیح فنی: آزمون فعلی زمان برقراری TCP را اندازه می‌گیرد. اطلاعات UDP فقط راهنمای پروفایل است؛ UDP معمولاً handshake ندارد و با ارسال ساده نمی‌توان باز بودن پورت را قطعی اعلام کرد. IP سرورهای بازی پویا هستند و پورت‌های پیشنهادی تضمین‌کننده اتصال به سرور مسابقه نیستند.", 11f, 0xFF9A6328.toInt()).apply {
+            setPadding(dp(12), dp(12), dp(12), dp(12)); background = card(if (isDarkTheme()) 0xFF382D22.toInt() else 0xFFFFF6E8.toInt())
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        panelGame = ScrollView(this).apply { visibility = View.GONE; isFillViewport = true; addView(root) }
+        (panelTest.parent as? android.widget.FrameLayout)?.addView(panelGame, android.widget.FrameLayout.LayoutParams(-1, -1))
+        val strip = findViewById<Button>(R.id.tabSettings).parent as? LinearLayout
+        val tab = Button(this).apply {
+            id = R.id.tabGame; text = "🎮  Game"; isAllCaps = false; textSize = 12f; minWidth = dp(88); minHeight = dp(44)
+            setTextColor(if (isDarkTheme()) Color.WHITE else Color.DKGRAY)
+            backgroundTintList = ColorStateList.valueOf(if (isDarkTheme()) Color.parseColor("#26364D") else Color.parseColor("#EAF0F6"))
+            setOnClickListener { showPanel(7) }
+        }
+        strip?.addView(tab, LinearLayout.LayoutParams(-2, dp(44)).apply { marginStart = dp(5); marginEnd = dp(6) })
+        spGameProfile.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val p = gameProfiles[position]
+                etGamePort.setText(p.tcpPort.toString())
+                tvGameProtocolInfo.text = "پلتفرم: " + p.platform + "\nراهنمای UDP: " + p.udpInfo + "\n" + p.note
+            }
+        }
+        btnGameTest.setOnClickListener { runGameConnectivityTest() }
+    }
+
+    private fun runGameConnectivityTest() {
+        if (gameTestJob?.isActive == true) {
+            gameTestJob?.cancel()
+            btnGameTest.text = "▶  شروع آزمون بازی"
+            return
+        }
+        val host = etGameHost.text.toString().trim()
+        val port = etGamePort.text.toString().trim().toIntOrNull()
+        if (host.isBlank() || port == null || port !in 1..65535) {
+            Toast.makeText(this, "IP/دامنه و پورت معتبر وارد کنید.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val profile = gameProfiles.getOrNull(spGameProfile.selectedItemPosition)
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        btnGameTest.text = "■  توقف آزمون"
+        tvGameResult.text = "در حال بررسی " + host + ":" + port + " …"
+        gameTestJob = lifecycleScope.launch {
+            val samples = ArrayList<Long?>()
+            try {
+                repeat(8) { index ->
+                    val ms = withContext(Dispatchers.IO) { Net.tcpOnce(host, port, 3500) }
+                    samples.add(ms?.toLong())
+                    tvGameResult.text = "آزمون " + (index + 1) + " از 8\nموفق: " + samples.count { it != null } + "  •  ناموفق: " + samples.count { it == null } + "\nدر حال جمع‌آوری نمونه‌ها…"
+                    if (index < 7) delay(350)
+                }
+                val good = samples.filterNotNull()
+                val loss = (samples.size - good.size) * 100.0 / samples.size
+                val avg = if (good.isEmpty()) null else good.average()
+                val sorted = good.sorted()
+                val jitter = if (good.size < 2) null else good.zipWithNext { a, b -> kotlin.math.abs(a - b) }.average()
+                val verdict = when {
+                    good.isEmpty() -> "اتصال TCP برقرار نشد؛ میزبان/پورت را بررسی کنید یا ممکن است فایروال پاسخ را مسدود کند."
+                    loss >= 25 -> "پایداری اتصال ضعیف است؛ تعداد تلاش‌های ناموفق زیاد است."
+                    jitter != null && jitter > 30 -> "اتصال برقرار است اما نوسان زمان برقراری TCP بالاست."
+                    else -> "اتصال TCP به مقصد برقرار شد."
+                }
+                tvGameResult.text = buildString {
+                    append("گزارش آزمون بازی\n━━━━━━━━━━━━━━━━━━━━\n")
+                    append("بازی: " + (profile?.name ?: "سفارشی") + "\n")
+                    append("پلتفرم: " + (profile?.platform ?: "سفارشی") + "\n")
+                    append("مقصد: " + host + ":" + port + "/TCP\nزمان: " + stamp + "\n\n")
+                    append("تلاش موفق: " + good.size + " از 8\n")
+                    append("عدم برقراری اتصال: " + String.format(Locale.US, "%.1f", loss) + "%\n")
+                    append("میانگین زمان اتصال TCP: " + (avg?.let { String.format(Locale.US, "%.1f ms", it) } ?: "—") + "\n")
+                    append("کمترین / بیشترین: " + (sorted.firstOrNull()?.let { String.format(Locale.US, "%.1f", it) } ?: "—") + " / " + (sorted.lastOrNull()?.let { String.format(Locale.US, "%.1f", it) } ?: "—") + " ms\n")
+                    append("نوسان بین نمونه‌ها: " + (jitter?.let { String.format(Locale.US, "%.1f ms", it) } ?: "قابل محاسبه نیست") + "\n\n")
+                    append("ارزیابی: " + verdict + "\n\n")
+                    append("توجه: زمان TCP شامل برقراری اتصال است و Ping خالص یا تأخیر داخل بازی نیست. برای سنجش گیم‌پلی، IP سرور مسابقه و ابزار UDP پاسخ‌گو لازم است.")
+                }
+            } catch (e: CancellationException) {
+                tvGameResult.text = "آزمون توسط کاربر متوقف شد."
+                throw e
+            } catch (e: Exception) {
+                tvGameResult.text = "خطا در اجرای آزمون: " + (e.message ?: e.javaClass.simpleName)
+            } finally {
+                btnGameTest.text = "▶  شروع آزمون بازی"
+            }
+        }
+    }
+
     private fun showPanel(i: Int) {
-        val panels = arrayOf(panelTest, panelPlot, panelSettings, panelChart, panelFilter, panelDns, panelPacketLoss)
+        val panels = arrayOf(panelTest, panelPlot, panelSettings, panelChart, panelFilter, panelDns, panelPacketLoss, panelGame)
         panels.forEachIndexed { index, panel ->
             if (index == i) {
                 panel.alpha = 0f
@@ -702,7 +864,7 @@ class MainActivity : AppCompatActivity() {
 
         val dark = isDarkTheme()
         val tabIds = intArrayOf(R.id.tabTest, R.id.tabPlot, R.id.tabSettings, R.id.tabChart,
-            R.id.tabFilter, R.id.tabDns, R.id.tabPacketLoss)
+            R.id.tabFilter, R.id.tabDns, R.id.tabPacketLoss, R.id.tabGame)
         tabIds.forEachIndexed { index, id ->
             findViewById<Button>(id)?.apply {
                 val selected = index == i
