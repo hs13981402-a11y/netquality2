@@ -941,9 +941,10 @@ class MainActivity : AppCompatActivity() {
                 tvGameResult.text = "DNS موفق شد؛ در حال سنجش پاسخ ICMP و اتصال TCP…"
                 val ping = withContext(Dispatchers.IO) { Net.icmpPing(host, 5) }
                 val tcp = withContext(Dispatchers.IO) { Net.tcpPing(host, port, 5) }
-                val pingUsable = ping?.received ?: 0
+                val pingResult = ping?.takeIf { it.received > 0 }
+                val pingUsable = pingResult?.received ?: 0
                 val tcpAvg = if (tcp.received > 0) tcp.avg else null
-                val pingLoss = if (pingUsable > 0) ping!!.loss else null
+                val pingLoss = pingResult?.loss
                 val verdict = when {
                     addresses.isEmpty() -> "دامنه به IP تبدیل نشد؛ مشکل DNS یا دسترسی به دامنه وجود دارد."
                     tcp.received == 0 && pingUsable == 0 -> "دامنه resolve شد، اما مقصد به ICMP و TCP پاسخ نداد؛ ممکن است فایروال یا محدودیت سمت سرویس وجود داشته باشد."
@@ -960,12 +961,12 @@ class MainActivity : AppCompatActivity() {
                     append("پورت بررسی‌شده: " + port + "/TCP\n")
                     append("زمان: " + stamp + "\n\n")
                     append("زمان پاسخ DNS: " + String.format(Locale.US, "%.1f ms", dnsMs) + "\n")
-                    append("ICMP: " + if (pingUsable > 0) "دریافت ${ping!!.received} از ${ping.sent} بسته" else "پاسخی دریافت نشد / احتمال مسدود بودن ICMP")
-                    if (pingUsable > 0) {
-                        append("\nمیانگین Ping: " + String.format(Locale.US, "%.1f ms", ping!!.avg))
-                        append("\nکمینه / بیشینه Ping: " + String.format(Locale.US, "%.1f / %.1f ms", ping.min, ping.max))
-                        append("\nJitter: " + String.format(Locale.US, "%.1f ms", ping.jitter))
-                        append("\nICMP Packet Loss: " + String.format(Locale.US, "%.1f%%", ping.loss))
+                    append("ICMP: " + if (pingResult != null) "دریافت ${pingResult.received} از ${pingResult.sent} بسته" else "پاسخی دریافت نشد / احتمال مسدود بودن ICMP")
+                    if (pingResult != null) {
+                        append("\nمیانگین Ping: " + String.format(Locale.US, "%.1f ms", pingResult.avg))
+                        append("\nکمینه / بیشینه Ping: " + String.format(Locale.US, "%.1f / %.1f ms", pingResult.min, pingResult.max))
+                        append("\nJitter: " + String.format(Locale.US, "%.1f ms", pingResult.jitter))
+                        append("\nICMP Packet Loss: " + String.format(Locale.US, "%.1f%%", pingResult.loss))
                     }
                     append("\n\nTCP Connect: " + tcp.received + " موفق از " + tcp.sent + " تلاش")
                     append("\nTCP Connect متوسط: " + (tcpAvg?.let { String.format(Locale.US, "%.1f ms", it) } ?: "—"))
