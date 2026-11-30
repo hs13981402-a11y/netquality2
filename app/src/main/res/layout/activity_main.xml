@@ -825,6 +825,18 @@
                     android:textColor="#607080"
                     android:textSize="13sp"
                     android:lineSpacingExtra="3dp" />
+                <TextView
+                    android:id="@+id/tvPacketReportSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:padding="16dp"
+                    android:background="@drawable/report_card"
+                    android:text="پس از اجرای آزمون‌ها، خلاصه وضعیت و شاخص‌های اصلی در این قسمت نمایش داده می‌شود."
+                    android:textColor="#243B53"
+                    android:textSize="14sp"
+                    android:lineSpacingExtra="5dp"
+                    android:textIsSelectable="true" />
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1124,15 +1136,15 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="نتایج TCP و UDP، هر دو جهت Upload و Download، در یک گزارش گردآوری می‌شوند. آزمون‌های اجرا‌نشده نیز مشخص می‌مانند."
+                        android:text="خلاصه تصویری و گزارش متنی خوانا از نتایج واقعی TCP و UDP؛ آزمون‌های اجرا‌نشده از نتایج اندازه‌گیری‌شده جدا نمایش داده می‌شوند."
                         android:textColor="#607080"
                         android:textSize="12sp" />
                     <Button
-                        android:id="@+id/btnSharePacketReport"
+                        android:id="@+id/btnSharePacketImage"
                         android:layout_width="match_parent"
                         android:layout_height="52dp"
                         android:layout_marginTop="10dp"
-                        android:text="اشتراک‌گذاری گزارش PDF"
+                        android:text="اشتراک‌گذاری تصویر گزارش"
                         android:textColor="#FFFFFF"
                         android:backgroundTint="#087F8C" />
                     <Button
@@ -1140,7 +1152,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
                         android:layout_marginTop="6dp"
-                        android:text="ارسال خلاصه متنی"
+                        android:text="اشتراک‌گذاری گزارش متنی"
                         android:textColor="#087F8C"
                         android:backgroundTint="#E6F4F4" />
                 </LinearLayout>
