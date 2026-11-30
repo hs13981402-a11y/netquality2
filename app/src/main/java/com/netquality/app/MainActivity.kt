@@ -1038,17 +1038,17 @@ class MainActivity : AppCompatActivity() {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         val en = isEnglishUi()
         return buildString {
-            append(if (en) "NETQUALITY | NETWORK QUALITY REPORT\\n" else "NETQUALITY | گزارش کیفیت شبکه\\n")
-            append((if (en) "Date: " else "زمان: ") + stamp + "\\n")
-            append(if (en) "Scope: TCP + UDP • Upload + Download\\n" else "دامنه: TCP و UDP • آپلود و دانلود\\n")
-            append("========================================\\n\\n")
+            append(if (en) "NETQUALITY | NETWORK QUALITY REPORT\n" else "NETQUALITY | گزارش کیفیت شبکه\n")
+            append((if (en) "Date: " else "زمان: ") + stamp + "\n")
+            append(if (en) "Scope: TCP + UDP • Upload + Download\n" else "دامنه: TCP و UDP • آپلود و دانلود\n")
+            append("========================================\n\n")
             packetReportSections().forEach { (name, report) ->
-                append("【$name】\\n")
+                append("【$name】\n")
                 append(report ?: if (en) "Not tested" else "اجرا نشده است")
-                append("\\n\\n")
+                append("\n\n")
             }
-            append(if (en) "Note: TCP Retransmissions are not UDP packet loss. Connection failures or missing receiver statistics are not measured packet loss.\\n"
-                else "نکته: TCP Retransmission با Packet Loss در UDP متفاوت است. خطای اتصال یا نبود آمار سمت گیرنده، Packet Loss اندازه‌گیری‌شده نیست.\\n")
+            append(if (en) "Note: TCP Retransmissions are not UDP packet loss. Connection failures or missing receiver statistics are not measured packet loss.\n"
+                else "نکته: TCP Retransmission با Packet Loss در UDP متفاوت است. خطای اتصال یا نبود آمار سمت گیرنده، Packet Loss اندازه‌گیری‌شده نیست.\n")
         }
     }
 
@@ -1065,8 +1065,8 @@ class MainActivity : AppCompatActivity() {
         val sections = packetReportSections()
         val completed = sections.count { it.second != null }
         val out = StringBuilder()
-        out.append(if (en) "LIVE TEST OVERVIEW\\n" else "نمای کلی نتایج آزمون\\n")
-        out.append(if (en) "$completed of 4 tests have results\\n\\n" else "$completed آزمون از ۴ آزمون دارای نتیجه هستند\\n\\n")
+        out.append(if (en) "LIVE TEST OVERVIEW\n" else "نمای کلی نتایج آزمون\n")
+        out.append(if (en) "$completed of 4 tests have results\n\n" else "$completed آزمون از ۴ آزمون دارای نتیجه هستند\n\n")
         sections.forEach { (name, report) ->
             out.append(if (report == null) "○ " else if (report.startsWith("⚠") || report.contains("تکمیل نشد")) "⚠ " else "● ")
             out.append(name).append("  |  ")
@@ -1083,9 +1083,9 @@ class MainActivity : AppCompatActivity() {
                         if (en) "Incomplete — no valid measurement" else "آزمون تکمیل نشده؛ اندازه‌گیری معتبر نداریم"
                     else if (en) "Completed" else "تکمیل شده")
             }
-            out.append('\\n')
+            out.append('\n')
         }
-        out.append("\\n")
+        out.append("\n")
         out.append(if (en) "TCP Retr is a sender-side retransmission counter, not UDP Packet Loss."
             else "راهنما: Retr شمارنده بازفرستادگی TCP در سمت فرستنده است و با Packet Loss در UDP یکی نیست.")
         tvPacketReportSummary.text = out.toString()
