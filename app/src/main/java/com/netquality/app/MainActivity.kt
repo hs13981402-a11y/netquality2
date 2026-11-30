@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.view.View
@@ -28,6 +29,8 @@ import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import java.io.File
 import java.io.FileOutputStream
 import android.text.SpannableStringBuilder
@@ -138,6 +141,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvGameResult: TextView
     private lateinit var btnGameTest: Button
     private var gameTestJob: Job? = null
+    private lateinit var capturePicker: ActivityResultLauncher<Array<String>>
+    private lateinit var gameCaptureResults: LinearLayout
+    private lateinit var tvGameCaptureSummary: TextView
+    private var selectedCaptureProtocol: String? = null
     private lateinit var tvUdpLossResult: TextView
     private lateinit var tvUploadLossResult: TextView
     private lateinit var tvTcpUploadResult: TextView
@@ -227,6 +234,9 @@ class MainActivity : AppCompatActivity() {
             if (darkTheme) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
         )
         super.onCreate(savedInstanceState)
+        capturePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) importGameCapture(uri)
+        }
         setContentView(R.layout.activity_main)
 
         panelTest = findViewById(R.id.panelTest)
@@ -759,6 +769,25 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE); backgroundTintList = ColorStateList.valueOf(Color.parseColor("#087F8C"))
         }
         root.addView(btnGameTest, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(14) })
+        val captureCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = card(if (isDarkTheme()) 0xFF17263A.toInt() else 0xFFFFFFFF.toInt())
+        }
+        captureCard.addView(label("🔎 شناسایی IP و پورت واقعی از فایل ضبط", 14f, 0xFF087F8C.toInt(), true))
+        captureCard.addView(label("فایل PCAP یا PCAPNG را از Wireshark ویندوز یا ابزار ضبط سازگار انتخاب کنید. فقط سربرگ بسته‌ها تحلیل می‌شود؛ محتوای ارتباط ذخیره یا نمایش داده نمی‌شود.", 11f, 0xFF718096.toInt()))
+        val importCaptureButton = Button(this).apply {
+            text = "📂 انتخاب و تحلیل فایل PCAP / PCAPNG"
+            isAllCaps = false
+            setOnClickListener {
+                capturePicker.launch(arrayOf("application/vnd.tcpdump.pcap", "application/x-pcapng", "application/octet-stream", "*/*"))
+            }
+        }
+        captureCard.addView(importCaptureButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        tvGameCaptureSummary = label("هنوز فایلی انتخاب نشده است.", 12f, if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF263746.toInt())
+        captureCard.addView(tvGameCaptureSummary)
+        gameCaptureResults = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        captureCard.addView(gameCaptureResults)
+        root.addView(captureCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         val resultCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(14))
             background = card(if (isDarkTheme()) 0xFF17263A.toInt() else 0xFFFFFFFF.toInt())
@@ -812,10 +841,101 @@ class MainActivity : AppCompatActivity() {
         btnGameTest.setOnClickListener { runGameConnectivityTest() }
     }
 
+    private fun importGameCapture(uri: Uri) {
+        tvGameCaptureSummary.text = "در حال خواندن و تحلیل فایل…"
+        gameCaptureResults.removeAllViews()
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 64 * 1024 * 1024) { "حجم فایل بیشتر از ۶۴ مگابایت است." }
+                            out.write(buffer, 0, count)
+                        }
+                        out.toByteArray()
+                    } ?: throw IllegalArgumentException("فایل قابل خواندن نیست.")
+                    GameCaptureAnalyzer.analyze(bytes)
+                }
+                tvGameCaptureSummary.text = buildString {
+                    append("فرمت: ${result.format}  •  بسته‌های خوانده‌شده: ${result.packetsRead}\n")
+                    append("بسته‌های IP/TCP/UDP تحلیل‌شده: ${result.packetsParsed}\n")
+                    append("مقصدهای استخراج‌شده: ${result.candidates.size}\n")
+                    append(result.note)
+                }
+                gameCaptureResults.removeAllViews()
+                if (result.candidates.isEmpty()) {
+                    val empty = TextView(this@MainActivity).apply {
+                        text = "مقصد قابل تحلیلی پیدا نشد. مطمئن شوید فایل شامل ترافیک IPv4/IPv6 روی Ethernet، Raw IP یا Linux Cooked است."
+                        textSize = 12f
+                        setTextColor(if (isDarkTheme()) 0xFFFFCC80.toInt() else 0xFF8A5A20.toInt())
+                        setPadding(0, 12, 0, 8)
+                    }
+                    gameCaptureResults.addView(empty)
+                }
+                result.candidates.take(20).forEachIndexed { index, candidate ->
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        setPadding(0, 8, 0, 8)
+                    }
+                    val details = TextView(this@MainActivity).apply {
+                        text = "${index + 1}. ${candidate.ip}:${candidate.port}/${candidate.protocol}\n" +
+                            "ارسال ${candidate.sentPackets} بسته • دریافت ${candidate.receivedPackets} بسته • " +
+                            "حجم ${android.text.format.Formatter.formatShortFileSize(this@MainActivity, candidate.totalBytes)}\n" +
+                            "مدت ${String.format(Locale.US, "%.1f", candidate.durationSeconds)} ثانیه • اطمینان: ${candidate.confidence}"
+                        textSize = 11f
+                        setTextColor(if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF263746.toInt())
+                        setPadding(0, 0, 6, 0)
+                    }
+                    row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                    val choose = Button(this@MainActivity).apply {
+                        text = "انتخاب"
+                        isAllCaps = false
+                        setOnClickListener {
+                            etGameHost.setText(candidate.ip)
+                            etGamePort.setText(candidate.port.toString())
+                            selectedCaptureProtocol = candidate.protocol
+                            tvGameProtocolInfo.text = if (candidate.protocol == "UDP") {
+                                "مقصد UDP از فایل ضبط انتخاب شد. آزمون فعلی تب Game فقط TCP Connect است و نتیجه آن کیفیت UDP یا تأخیر مسابقه را نشان نمی‌دهد."
+                            } else {
+                                "مقصد TCP از فایل ضبط انتخاب شد. آزمون TCP موجود برای بررسی برقراری اتصال این مقصد قابل استفاده است."
+                            }
+                            Toast.makeText(this@MainActivity, "مقصد انتخاب شد: ${candidate.ip}:${candidate.port}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    row.addView(choose)
+                    gameCaptureResults.addView(row)
+                    if (index < result.candidates.size - 1) {
+                        val divider = View(this@MainActivity).apply {
+                            setBackgroundColor(if (isDarkTheme()) 0xFF34465C.toInt() else 0xFFE4EAF0.toInt())
+                        }
+                        gameCaptureResults.addView(divider, LinearLayout.LayoutParams(-1, 1))
+                    }
+                }
+            } catch (e: Exception) {
+                tvGameCaptureSummary.text = "خطا در تحلیل فایل: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
+    }
+
     private fun runGameConnectivityTest() {
         if (gameTestJob?.isActive == true) {
             gameTestJob?.cancel()
             btnGameTest.text = "▶  شروع آزمون بازی"
+            return
+        }
+        if (selectedCaptureProtocol == "UDP") {
+            AlertDialog.Builder(this)
+                .setTitle("مقصد UDP انتخاب شده است")
+                .setMessage("این مقصد از ترافیک واقعی PUBG استخراج شده، اما آزمون فعلی فقط TCP Connect را می‌سنجد. اجرای آن روی پورت UDP نتیجه معتبری نمی‌دهد. فعلاً از مقصد TCP استفاده کنید یا منتظر اضافه شدن آزمون فعال UDP سازگار باشید.")
+                .setPositiveButton("متوجه شدم", null)
+                .show()
             return
         }
         val host = etGameHost.text.toString().trim()
