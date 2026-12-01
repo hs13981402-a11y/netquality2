@@ -1284,6 +1284,8 @@ class MainActivity : AppCompatActivity() {
         append(if (en) "NETQUALITY • TCP QUALITY REPORT\n" else "NETQUALITY • گزارش کیفیت TCP\n")
         append((if (en) "Direction: " else "جهت: ") + (if (result.reverse) if (en) "Download (Reverse)\n" else "دانلود (Reverse)\n" else if (en) "Upload\n" else "آپلود\n"))
         append((if (en) "Public IP: " else "IP عمومی: ") + publicIp + "\n")
+            if (publicIpCacheSource.isNotBlank()) append((if (en) "IP source: " else "منبع IP: ") + publicIpCacheSource + "\n")
+        if (publicIpCacheSource.isNotBlank()) append((if (en) "IP source: " else "منبع IP: ") + publicIpCacheSource + "\n")
         append((if (en) "Server: " else "سرور: ") + "${result.host}:${result.port}\n")
         append("Throughput: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n")
         append("TCP Retr: ${result.retransmits?.toString() ?: if (en) "Unavailable" else "در دسترس نیست"}")
@@ -1740,25 +1742,65 @@ class MainActivity : AppCompatActivity() {
 
     private var publicIpCache: String? = null
     private var publicIpCacheTime = 0L
+    private var publicIpCacheSource: String = ""
+
+    private fun isValidPublicIpLiteral(value: String): Boolean {
+        if (!value.matches(Regex("[0-9a-fA-F:.]{3,45}"))) return false
+        return try {
+            val parsed = InetAddress.getByName(value)
+            parsed !is java.net.Inet4Address || !parsed.isAnyLocalAddress
+        } catch (_: Exception) { false }
+    }
 
     private suspend fun fetchPublicIp(): String = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         if (!publicIpCache.isNullOrBlank() && now - publicIpCacheTime < 60_000L) return@withContext publicIpCache!!
-        for (provider in listOf("https://api.ipify.org", "https://checkip.amazonaws.com")) {
+
+        // ابتدا سرویس‌های عمومی خارجی؛ timeout کوتاه تا در نبود مسیر بین‌الملل معطل نشویم.
+        val externalProviders = listOf(
+            "https://api.ipify.org" to "سرویس خارجی ipify",
+            "https://checkip.amazonaws.com" to "سرویس خارجی Amazon"
+        )
+        for ((provider, source) in externalProviders) {
             var conn: HttpURLConnection? = null
             try {
                 conn = (URL(provider).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000; readTimeout = 4000; requestMethod = "GET"
+                    connectTimeout = 1600
+                    readTimeout = 1600
+                    requestMethod = "GET"
                     setRequestProperty("Cache-Control", "no-cache")
                 }
                 val value = conn.inputStream.bufferedReader().use { it.readText() }.trim()
-                if (value.matches(Regex("[0-9a-fA-F:.]{3,45}"))) {
-                    publicIpCache = value; publicIpCacheTime = now
+                if (isValidPublicIpLiteral(value)) {
+                    publicIpCache = value
+                    publicIpCacheSource = source
+                    publicIpCacheTime = System.currentTimeMillis()
                     return@withContext value
                 }
             } catch (_: Exception) {
             } finally { conn?.disconnect() }
         }
+
+        // جایگزین ایرانی؛ خروجی API متن ساده و فقط شامل IP است و کلید API نمی‌خواهد.
+        var domestic: HttpURLConnection? = null
+        try {
+            domestic = (URL("https://api.ipmyp.ir/").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 2500
+                readTimeout = 2500
+                requestMethod = "GET"
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Accept", "text/plain")
+            }
+            val value = domestic.inputStream.bufferedReader().use { it.readText() }.trim()
+            if (isValidPublicIpLiteral(value)) {
+                publicIpCache = value
+                publicIpCacheSource = "سرویس داخلی IPMYP"
+                publicIpCacheTime = System.currentTimeMillis()
+                return@withContext value
+            }
+        } catch (_: Exception) {
+        } finally { domestic?.disconnect() }
+
         publicIpCache ?: "دریافت نشد"
     }
 
@@ -2679,7 +2721,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun runIcmpPlot(host: String) {
         tvPlotInfo.text = "⏳ در حال پیدا کردن مسیر و دریافت IP عمومی…"
         val publicIp = fetchPublicIp()
-        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp"
+        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp" + if (publicIpCacheSource.isNotBlank()) "\nمنبع: $publicIpCacheSource" else ""
         tvTable.text = ""
         graph.data = emptyList()
         graphLarge.data = emptyList()
