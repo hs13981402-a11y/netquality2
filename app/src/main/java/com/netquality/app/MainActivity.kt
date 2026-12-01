@@ -1752,9 +1752,14 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) { false }
     }
 
-    private suspend fun fetchPublicIp(): String = withContext(Dispatchers.IO) {
+    private suspend fun fetchPublicIp(forceRefresh: Boolean = false): String = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        if (!publicIpCache.isNullOrBlank() && now - publicIpCacheTime < 60_000L) return@withContext publicIpCache!!
+        if (!forceRefresh && !publicIpCache.isNullOrBlank() && now - publicIpCacheTime < 60_000L) return@withContext publicIpCache!!
+        if (forceRefresh) {
+            publicIpCache = null
+            publicIpCacheSource = ""
+            publicIpCacheTime = 0L
+        }
 
         // ابتدا سرویس‌های عمومی خارجی؛ timeout کوتاه تا در نبود مسیر بین‌الملل معطل نشویم.
         val externalProviders = listOf(
@@ -2721,8 +2726,9 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun runIcmpPlot(host: String) {
         tvPlotInfo.text = "⏳ در حال پیدا کردن مسیر و دریافت IP عمومی…"
-        val publicIp = fetchPublicIp()
-        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp" + if (publicIpCacheSource.isNotBlank()) "\nمنبع: $publicIpCacheSource" else ""
+        val publicIp = fetchPublicIp(forceRefresh = true)
+        val ipSource = publicIpCacheSource
+        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp" + if (ipSource.isNotBlank()) "\nمنبع: $ipSource" else ""
         tvTable.text = ""
         graph.data = emptyList()
         graphLarge.data = emptyList()
@@ -2760,7 +2766,7 @@ class MainActivity : AppCompatActivity() {
 
         val note = if (destIdx >= 0) "" else "\n⚠️ مقصد به ICMP جواب نمی‌دهد؛ مسیر تا آخرین هاپ پاسخ‌دهنده نشان داده شده."
         while (true) {
-            render(stats, "مقصد: $host ($ip) | IP عمومی (WAN): $publicIp | هاپ: $hops$note")
+            render(stats, "مقصد: $host ($ip) | IP عمومی (WAN): $publicIp" + (if (ipSource.isNotBlank()) " | منبع: $ipSource" else "") + " | هاپ: $hops$note")
             val t0 = System.currentTimeMillis()
             val res = coroutineScope {
                 (1..hops).map { t -> async(Dispatchers.IO) { Net.probeTtl(ip, t, base) } }
@@ -2773,8 +2779,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun runTcpPlot(host: String, port: Int) {
-        val publicIp = fetchPublicIp()
-        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp"
+        val publicIp = fetchPublicIp(forceRefresh = true)
+        val ipSource = publicIpCacheSource
+        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp" + if (ipSource.isNotBlank()) "\nمنبع: $ipSource" else ""
         tvTable.text = ""
         graph.data = emptyList()
         graphLarge.data = emptyList()
@@ -2785,7 +2792,7 @@ class MainActivity : AppCompatActivity() {
         while (true) {
             val rtt = withContext(Dispatchers.IO) { Net.tcpOnce(host, port, 2000) }
             s.add(rtt, null)
-            render(listOf(s), "TCP Ping به $host پورت $port | IP عمومی (WAN): $publicIp")
+            render(listOf(s), "TCP Ping به $host پورت $port | IP عمومی (WAN): $publicIp" + (if (ipSource.isNotBlank()) " | منبع: $ipSource" else ""))
             delay(refreshIntervalMs())
         }
     }
@@ -2809,6 +2816,8 @@ class MainActivity : AppCompatActivity() {
         val table = rows.joinToString("\n")
         val sent = stats.lastOrNull()?.sent ?: 0
         tvTable.typeface = Typeface.MONOSPACE
+        tvTable.textDirection = View.TEXT_DIRECTION_LTR
+        tvTable.layoutDirection = View.LAYOUT_DIRECTION_LTR
         tvTable.textSize = 10.5f
         tvTable.setLineSpacing(0f, 0.92f)
         tvTable.text = table
@@ -2841,7 +2850,18 @@ class MainActivity : AppCompatActivity() {
         append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
         append(header.replace("مقصد:", if (en) "Destination:" else "مقصد:"))
         append("\n")
-        append(if (en) "HOP DETAILS" else "\nجزئیات مسیر (Hop Details)")
+        append(if (en) "HOP OVERVIEW" else "نمای کلی مسیر (ستون‌بندی ثابت)")
+        append("\n")
+        append("\u2066" + String.format(Locale.US, "%-3s %-16s %7s %8s %8s", "Hop", "IP / Host", "Loss%", "Avg ms", "Last ms") + "\u2069\n")
+        append("\u2066" + "─".repeat(49) + "\u2069\n")
+        stats.forEachIndexed { index, hop ->
+            val ipText = (hop.ip ?: if (en) "No reply" else "بدون پاسخ").take(16)
+            val avgText = if (hop.recv == 0) "—" else f0(hop.avg)
+            val lastText = if (hop.recv == 0) "—" else f0(hop.last)
+            append("\u2066" + String.format(Locale.US, "%-3d %-16s %7s %8s %8s", index + 1, ipText, f1(hop.loss), avgText, lastText) + "\u2069\n")
+        }
+        append("\n")
+        append(if (en) "HOP DETAILS" else "جزئیات کامل هر هاپ")
         append("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
         stats.forEachIndexed { index, hop ->
             append(if (en) "HOP %02d".format(Locale.US, index + 1) else "هاپ %02d".format(Locale.US, index + 1))
