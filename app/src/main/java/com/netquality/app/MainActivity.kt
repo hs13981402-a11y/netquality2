@@ -4,11 +4,13 @@ import android.Manifest
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Paint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.view.View
@@ -23,6 +25,14 @@ import android.widget.LinearLayout
 import android.widget.ArrayAdapter
 import android.widget.ScrollView
 import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.TextPaint
+import androidx.core.content.FileProvider
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import java.io.File
+import java.io.FileOutputStream
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -32,6 +42,8 @@ import androidx.appcompat.app.AlertDialog
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -44,6 +56,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetAddress
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -104,21 +120,50 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etFilterDomain: EditText
     private lateinit var spFilterSite: Spinner
     private lateinit var spFilterOperator: Spinner
-    private lateinit var spFilterCompareA: Spinner
-    private lateinit var spFilterCompareB: Spinner
+    private lateinit var etFilterTestName: EditText
     private lateinit var etDnsServer: EditText
     private lateinit var spDnsServer: Spinner
     private lateinit var dnsChartsContainer: LinearLayout
     private lateinit var cbSpeedTest: CheckBox
     private lateinit var tvFilterResult: TextView
     private lateinit var filterProgress: ProgressBar
+    private lateinit var btnAndroidConnectivityCheck: Button
+    private lateinit var androidConnectivityProgress: ProgressBar
+    private lateinit var tvAndroidConnectivityResult: TextView
     private lateinit var btnFilterCheck: Button
     private lateinit var panelDns: View
     private lateinit var panelPacketLoss: View
+    private lateinit var panelGame: ScrollView
+    private lateinit var spGameProfile: Spinner
+    private lateinit var etGameHost: EditText
+    private lateinit var etGamePort: EditText
+    private lateinit var tvGameProtocolInfo: TextView
+    private lateinit var tvGameResult: TextView
+    private lateinit var btnGameTest: Button
+    private var gameTestJob: Job? = null
+    private lateinit var capturePicker: ActivityResultLauncher<Array<String>>
+    private lateinit var gameCaptureResults: LinearLayout
+    private lateinit var tvGameCaptureSummary: TextView
+    private var selectedCaptureProtocol: String? = null
     private lateinit var tvUdpLossResult: TextView
     private lateinit var tvUploadLossResult: TextView
+    private lateinit var tvTcpUploadResult: TextView
+    private lateinit var tvTcpDownloadResult: TextView
+    private var lastTcpUploadReport: String? = null
+    private var lastTcpDownloadReport: String? = null
+    private var lastUdpUploadReport: String? = null
+    private var lastUdpDownloadReport: String? = null
     private lateinit var etIperfHost: EditText
     private lateinit var etIperfPort: EditText
+    private lateinit var etIperfBitrate: EditText
+    private lateinit var etIperfDuration: EditText
+    private lateinit var etIperfStreams: EditText
+    private lateinit var cbAutoIperfServer: CheckBox
+    private lateinit var spManualIperfServer: Spinner
+    private lateinit var manualIperfActions: LinearLayout
+    private data class ManualIperfServer(val name: String, val host: String, val port: Int)
+    private val manualIperfServers = mutableListOf<ManualIperfServer>()
+    private var selectedManualIperfServer = 0
     private lateinit var etDnsLookup: EditText
     private lateinit var spDnsType: Spinner
     private lateinit var tvDnsLookupResult: TextView
@@ -137,6 +182,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rbTcp: RadioButton
     private lateinit var btnPlot: Button
     private lateinit var tvPlotInfo: TextView
+    private lateinit var tvPlotPublicIp: TextView
     private lateinit var tvTable: TextView
     private lateinit var graph: GraphView
     private lateinit var graphLarge: GraphView
@@ -178,7 +224,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val appearancePrefs = getSharedPreferences("netq", MODE_PRIVATE)
+        val languageTag = appearancePrefs.getString("ui_language", "fa") ?: "fa"
+        if (AppCompatDelegate.getApplicationLocales().toLanguageTags() != languageTag) {
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(languageTag))
+        }
+        val darkTheme = appearancePrefs.getString("ui_theme", "light") == "dark"
+        AppCompatDelegate.setDefaultNightMode(
+            if (darkTheme) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+        )
         super.onCreate(savedInstanceState)
+        capturePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) importGameCapture(uri)
+        }
         setContentView(R.layout.activity_main)
 
         panelTest = findViewById(R.id.panelTest)
@@ -189,24 +247,38 @@ class MainActivity : AppCompatActivity() {
         etFilterDomain = findViewById(R.id.etFilterDomain)
         spFilterSite = findViewById(R.id.spFilterSite)
         spFilterOperator = findViewById(R.id.spFilterOperator)
-        spFilterCompareA = findViewById(R.id.spFilterCompareA)
-        spFilterCompareB = findViewById(R.id.spFilterCompareB)
+        etFilterTestName = findViewById(R.id.etFilterTestName)
         etDnsServer = findViewById(R.id.etDnsServer)
         spDnsServer = findViewById(R.id.spDnsServer)
         dnsChartsContainer = findViewById(R.id.dnsChartsContainer)
         cbSpeedTest = findViewById(R.id.cbSpeedTest)
         tvFilterResult = findViewById(R.id.tvFilterResult)
         filterProgress = findViewById(R.id.filterProgress)
+        btnAndroidConnectivityCheck = findViewById(R.id.btnAndroidConnectivityCheck)
+        androidConnectivityProgress = findViewById(R.id.androidConnectivityProgress)
+        tvAndroidConnectivityResult = findViewById(R.id.tvAndroidConnectivityResult)
         btnFilterCheck = findViewById(R.id.btnFilterCheck)
         panelDns = findViewById(R.id.panelDns)
         panelPacketLoss = findViewById(R.id.panelPacketLoss)
         tvUdpLossResult = findViewById(R.id.tvUdpLossResult)
         tvUploadLossResult = findViewById(R.id.tvUploadLossResult)
+        tvTcpUploadResult = findViewById(R.id.tvTcpUploadResult)
+        tvTcpDownloadResult = findViewById(R.id.tvTcpDownloadResult)
         etIperfHost = findViewById(R.id.etIperfHost)
         etIperfPort = findViewById(R.id.etIperfPort)
+        etIperfBitrate = findViewById(R.id.etIperfBitrate)
+        etIperfDuration = findViewById(R.id.etIperfDuration)
+        etIperfStreams = findViewById(R.id.etIperfStreams)
+        cbAutoIperfServer = findViewById(R.id.cbAutoIperfServer)
         val iperfPrefs = getSharedPreferences("netq", MODE_PRIVATE)
-        etIperfHost.setText(iperfPrefs.getString("iperf_host", "speedtest.uninet.az"))
+        etIperfHost.setText(iperfPrefs.getString("iperf_host", "speedtest.uztelecom.uz"))
         etIperfPort.setText(iperfPrefs.getInt("iperf_port", 5201).toString())
+        cbAutoIperfServer.isChecked = iperfPrefs.getBoolean("iperf_auto", true)
+        cbAutoIperfServer.setOnCheckedChangeListener { _, checked ->
+            iperfPrefs.edit().putBoolean("iperf_auto", checked).apply()
+            refreshManualIperfUi()
+        }
+        setupManualIperfServerManager()
         etDnsLookup = findViewById(R.id.etDnsLookup)
         spDnsType = findViewById(R.id.spDnsType)
         tvDnsLookupResult = findViewById(R.id.tvDnsLookupResult)
@@ -229,6 +301,7 @@ class MainActivity : AppCompatActivity() {
         rbTcp = findViewById(R.id.rbTcp)
         btnPlot = findViewById(R.id.btnPlot)
         tvPlotInfo = findViewById(R.id.tvPlotInfo)
+        tvPlotPublicIp = findViewById(R.id.tvPlotPublicIp)
         tvTable = findViewById(R.id.tvTable)
         graph = findViewById(R.id.graph)
         graphLarge = findViewById(R.id.graphLarge)
@@ -256,6 +329,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.tabPacketLoss).setOnClickListener { showPanel(6) }
         findViewById<Button>(R.id.btnUdpLoss).setOnClickListener { runStandaloneUdpLoss() }
         findViewById<Button>(R.id.btnUploadLoss).setOnClickListener { runUploadUdpLoss() }
+        findViewById<Button>(R.id.btnTcpUpload).setOnClickListener { runTcpDirectionTest(reverse = false) }
+        findViewById<Button>(R.id.btnTcpDownload).setOnClickListener { runTcpDirectionTest(reverse = true) }
+        findViewById<Button>(R.id.btnSharePacketReport).setOnClickListener { sharePacketReportPdf() }
+        findViewById<Button>(R.id.btnSharePacketText).setOnClickListener { share(buildPacketReportText()) }
         btnDnsLookup.setOnClickListener { runDnsLookup() }
         findViewById<Button>(R.id.btnAddDnsServer).setOnClickListener { addDnsServer() }
         refreshDnsServers()
@@ -263,12 +340,13 @@ class MainActivity : AppCompatActivity() {
             manageDnsServer()
             true
         }
-        findViewById<Button>(R.id.btnCompareFilter).setOnClickListener { compareFilterOperators() }
+        findViewById<Button>(R.id.btnCompareFilter).setOnClickListener { compareFilterTests() }
         findViewById<Button>(R.id.btnShareFilter).setOnClickListener {
             val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
             share("گزارش بررسی دسترسی\nزمان: $stamp\n\n${tvFilterResult.text}")
         }
         btnFilterCheck.setOnClickListener { checkFilterAccess() }
+        btnAndroidConnectivityCheck.setOnClickListener { runAndroidConnectivityCheck() }
         findViewById<Button>(R.id.tabChart).setOnClickListener { showPanel(3) }
 
         btnStart.setOnClickListener { runTest() }
@@ -284,6 +362,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSave).setOnClickListener { saveSettings() }
         findViewById<Button>(R.id.btnReset).setOnClickListener { resetSettings() }
         loadSettings()
+        setupGamePanel()
+        setupAppearanceSettings()
+        applyUiLanguage()
+        applyAppearanceColors()
+        applyReportPresentation()
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED
@@ -305,25 +388,1039 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showPanel(i: Int) {
-        panelTest.visibility = if (i == 0) View.VISIBLE else View.GONE
-        panelPlot.visibility = if (i == 1) View.VISIBLE else View.GONE
-        panelSettings.visibility = if (i == 2) View.VISIBLE else View.GONE
-        panelChart.visibility = if (i == 3) View.VISIBLE else View.GONE
-        panelFilter.visibility = if (i == 4) View.VISIBLE else View.GONE
-        panelDns.visibility = if (i == 5) View.VISIBLE else View.GONE
-        panelPacketLoss.visibility = if (i == 6) View.VISIBLE else View.GONE
 
-        val tabIds = intArrayOf(R.id.tabTest, R.id.tabPlot, R.id.tabSettings, R.id.tabChart, R.id.tabFilter, R.id.tabDns, R.id.tabPacketLoss)
-        tabIds.forEachIndexed { index, id ->
-            val tab = findViewById<Button>(id)
-            val selected = index == i
-            tab.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (selected) "#0E9F9A" else "#263858"))
-            tab.setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#DCE8F4"))
+    private fun setupAppearanceSettings() {
+        val scroll = panelSettings as? ScrollView ?: return
+        val content = scroll.getChildAt(0) as? LinearLayout ?: return
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        fun cardBackground(): android.graphics.drawable.GradientDrawable =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor(if (isDarkTheme()) "#17263A" else "#FFFFFF"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor(if (isDarkTheme()) "#2A3B52" else "#E2EAF2"))
+            }
+        fun makeChoice(label: String, selected: Boolean): Button = Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 13f
+            minHeight = dp(48)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor(if (selected) "#087F8C" else if (isDarkTheme()) "#22334A" else "#F0F4F8"))
+                cornerRadius = dp(12).toFloat()
+                if (!selected) setStroke(dp(1), Color.parseColor(if (isDarkTheme()) "#344A63" else "#DCE5EE"))
+            }
+            setTextColor(Color.parseColor(if (selected) "#FFFFFF" else if (isDarkTheme()) "#E7EEF7" else "#34465C"))
+            stateListAnimator = null
+        }
+        val prefs = getSharedPreferences("netq", MODE_PRIVATE)
+        val section = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = cardBackground()
+        }
+        section.addView(TextView(this).apply {
+            text = if (isEnglishUi()) "Personalize your workspace" else "شخصی‌سازی محیط برنامه"
+            textSize = 18f
+            setTextColor(Color.parseColor(if (isDarkTheme()) "#F2F6FC" else "#17324D"))
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        section.addView(TextView(this).apply {
+            text = if (isEnglishUi()) "Choose app language" else "زبان برنامه را انتخاب کنید"
+            textSize = 13f
+            setTextColor(Color.parseColor(if (isDarkTheme()) "#AFC1D5" else "#64758A"))
+            setPadding(0, dp(16), 0, dp(8))
+        })
+        val languageRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+        }
+        val fa = makeChoice("🇮🇷  فارسی", (prefs.getString("ui_language", "fa") ?: "fa") == "fa")
+        val en = makeChoice("🇬🇧  English", (prefs.getString("ui_language", "fa") ?: "fa") == "en")
+        languageRow.addView(fa, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) })
+        languageRow.addView(en, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) })
+        section.addView(languageRow)
+        section.addView(TextView(this).apply {
+            text = if (isEnglishUi()) "Color appearance" else "حالت نمایش و رنگ‌بندی"
+            textSize = 13f
+            setTextColor(Color.parseColor(if (isDarkTheme()) "#AFC1D5" else "#64758A"))
+            setPadding(0, dp(18), 0, dp(8))
+        })
+        val themeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+        }
+        val light = makeChoice("☀  روشن  /  Light", !isDarkTheme())
+        val dark = makeChoice("☾  تیره  /  Dark", isDarkTheme())
+        themeRow.addView(light, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) })
+        themeRow.addView(dark, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) })
+        section.addView(themeRow)
+        section.addView(TextView(this).apply {
+            text = if (isEnglishUi()) "Changes are saved automatically." else "تغییرات به‌صورت خودکار ذخیره می‌شوند."
+            textSize = 11f
+            setTextColor(Color.parseColor(if (isDarkTheme()) "#91A4BB" else "#8292A5"))
+            setPadding(0, dp(10), 0, 0)
+        })
+        content.addView(section, 0)
+        fun refreshChoices() {
+            val language = (prefs.getString("ui_language", "fa") ?: "fa")
+            fa.background = makeChoice("🇮🇷  فارسی", language == "fa").background
+            en.background = makeChoice("🇬🇧  English", language == "en").background
+            fa.setTextColor(Color.parseColor(if (language == "fa") "#FFFFFF" else if (isDarkTheme()) "#E7EEF7" else "#34465C"))
+            en.setTextColor(Color.parseColor(if (language == "en") "#FFFFFF" else if (isDarkTheme()) "#E7EEF7" else "#34465C"))
+            light.background = makeChoice("☀  روشن  /  Light", !isDarkTheme()).background
+            dark.background = makeChoice("☾  تیره  /  Dark", isDarkTheme()).background
+            light.setTextColor(Color.parseColor(if (!isDarkTheme()) "#FFFFFF" else "#E7EEF7"))
+            dark.setTextColor(Color.parseColor(if (isDarkTheme()) "#FFFFFF" else "#34465C"))
+        }
+        fa.setOnClickListener {
+            prefs.edit().putString("ui_language", "fa").apply()
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("fa"))
+        }
+        en.setOnClickListener {
+            prefs.edit().putString("ui_language", "en").apply()
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("en"))
+        }
+        light.setOnClickListener {
+            prefs.edit().putString("ui_theme", "light").apply()
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+        }
+        dark.setOnClickListener {
+            prefs.edit().putString("ui_theme", "dark").apply()
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+        }
+        refreshChoices()
+    }
+
+    private fun applyUiLanguage() {
+        if (AppCompatDelegate.getApplicationLocales().toLanguageTags().startsWith("en")) {
+            val translations = mapOf(
+                "◉  تست کامل" to "◉  Full test",
+                "⌁  تریس / پلاتر" to "⌁  Trace / Plotter",
+                "▥  نمودار" to "▥  Charts",
+                "◈  فیلترینگ" to "◈  Access check",
+                "⚙  تنظیمات" to "⚙  Settings",
+                "برای شروع، دکمه‌ی تست را بزنید" to "Press Start to begin network tests",
+                "اجرای خودکار پس از اتصال مجدد (اختیاری)" to "Run automatically after reconnect (optional)",
+                "شروع تست" to "Start test",
+                "مقایسه دو تست آخر (قبل و بعد از تغییر اینترنت)" to "Compare the last two tests",
+                "ارسال گزارش" to "Share report",
+                "گزارش‌های ذخیره‌شده" to "Saved reports",
+                "هاست یا IP مقصد" to "Target host or IP",
+                "Trace (ICMP)" to "Trace (ICMP)",
+                "TCP Ping" to "TCP Ping",
+                "پورت (فقط برای حالت TCP)" to "Port (TCP only)",
+                "فاصله به‌روزرسانی نمودار (ثانیه)" to "Chart refresh interval (seconds)",
+                "عدد بین ۱ تا ۶۰ ثانیه" to "Enter a value from 1 to 60 seconds",
+                "شروع" to "Start",
+                "پایش زنده کیفیت ارتباط" to "Live connection quality monitoring",
+                "تشخیص محدودیت دسترسی" to "Access restriction diagnostics",
+                "دامنه‌های آماده" to "Preset domains",
+                "یا دامنه دلخواه مثل example.com" to "Or enter a domain, e.g. example.com",
+                "اپراتوری که همین حالا به اینترنت آن متصل هستید" to "Current internet provider",
+                "شروع بررسی دسترسی" to "Start access check",
+                "بررسی اختصاصی اتصال اندروید (Captive Portal)" to "Android connectivity check (Captive Portal)",
+                "این آزمون دو نشانی رایج بررسی اینترنت اندروید را کنترل می‌کند؛ پاسخ مورد انتظار هر دو 204 است." to "Checks two common Android connectivity endpoints; the expected response is HTTP 204.",
+                "شروع تست اتصال اندروید" to "Run Android connectivity check",
+                "نتیجه تست اندروید پس از اجرا اینجا نمایش داده می‌شود." to "Android connectivity results will appear here.",
+                "نام‌گذاری و مقایسه تست‌ها" to "Name and compare tests",
+                "انتخاب و مقایسه تست‌ها" to "Select and compare tests",
+                "اشتراک‌گذاری گزارش بررسی" to "Share diagnostic report",
+                "◎  DNS" to "◎  DNS",
+                "▤  Packet Loss" to "▤  Packet Loss",
+                "MONITORING" to "MONITORING",
+                "Network monitoring & diagnostics" to "Network monitoring & diagnostics",
+                "تأخیر پاسخ در طول زمان؛ نقاط قرمز نشان‌دهنده بسته‌های بدون پاسخ هستند." to "Response delay over time; red points indicate packets with no reply.",
+                "نام دلخواه؛ مثلاً BRAS فیض یا BRAS خرازی" to "Custom name, e.g. BRAS Feyz or BRAS Kharazi",
+                "گزارش مرحله‌ای بررسی دسترسی، DNS، CDN و IP در این قسمت نمایش داده می‌شود." to "Layered access, DNS, CDN and IP diagnostic report appears here.",
+                "نتیجه استعلام در این قسمت نمایش داده می‌شود." to "Lookup results appear here.",
+                "ارسال جریان UDP با نرخ هدف 1 Mbps به سرور iperf3 و محاسبه Packet Loss واقعی از گزارش سمت سرور." to "Sends UDP at 1 Mbps to an iperf3 server and reads packet loss from the server report.",
+                "نتیجه تست UDP هنوز ثبت نشده است." to "No UDP test result yet.",
+                "ارسال جریان UDP از گوشی به سرور با نرخ هدف 10 Mbps؛ افت بسته‌های مسیر Upload مستقیماً از گزارش iperf3 خوانده می‌شود." to "Sends UDP from the device at 10 Mbps; upload packet loss is read from the iperf3 report.",
+                "نتیجه تست زیر بار آپلود هنوز ثبت نشده است." to "No upload-load test result yet.",
+                "DNS Explorer" to "DNS Explorer",
+                "دامنه؛ مثال example.com" to "Domain, e.g. example.com",
+                "DNS Server انتخابی" to "Selected DNS server",
+                "IP سرور DNS مثل 192.168.1.1" to "DNS server IP, e.g. 192.168.1.1",
+                "افزودن" to "Add",
+                "شروع پایش DNS" to "Start DNS monitoring",
+                "آزمایشگاه کیفیت اتصال TCP و UDP" to "TCP & UDP Connection Quality Lab",
+                "چهار آزمون واقعی iperf3 برای سنجش سرعت، بازفرستادگی TCP، Packet Loss و Jitter در مسیر آپلود و دانلود" to "Four real iperf3 tests for throughput, TCP retransmissions, packet loss and jitter in upload and download directions",
+                "آزمون‌های TCP" to "TCP tests",
+                "سرعت انتقال و تعداد بازفرستادگی TCP (Retr) از آمار iperf3 نمایش داده می‌شود. Retr شاخص سمت فرستنده است." to "Throughput and TCP retransmissions (Retr) are read from iperf3 sender-side statistics.",
+                "شروع TCP Upload" to "Start TCP Upload",
+                "نتیجه TCP Upload هنوز ثبت نشده است." to "TCP Upload has not run yet.",
+                "شروع TCP Reverse • Download" to "Start TCP Reverse • Download",
+                "نتیجه TCP Reverse هنوز ثبت نشده است." to "TCP Reverse has not run yet.",
+                "۱. آزمون عادی UDP • Upload" to "1. UDP Upload",
+                "گوشی به سرور UDP ارسال می‌کند. افت بسته در مسیر آپلود با آمار سمت گیرنده اندازه‌گیری می‌شود." to "The device sends UDP to the server. Upload packet loss is measured using receiver-side statistics.",
+                "شروع تست عادی (Upload)" to "Start UDP Upload",
+                "نتیجه تست Upload هنوز ثبت نشده است." to "UDP Upload has not run yet.",
+                "۲. آزمون Reverse UDP • Download" to "2. UDP Reverse • Download",
+                "در حالت Reverse، سرور بسته‌های UDP را به گوشی می‌فرستد؛ افت بسته و Jitter مسیر دانلود از سمت گیرنده اندازه‌گیری می‌شود." to "In reverse mode, the server sends UDP packets to the device; download loss and jitter are measured at the receiver.",
+                "شروع تست Reverse (Download)" to "Start UDP Reverse (Download)",
+                "نتیجه تست Reverse هنوز ثبت نشده است." to "UDP Reverse has not run yet.",
+                "گزارش جامع چهار آزمون" to "Combined report for all four tests",
+                "نتایج TCP و UDP، هر دو جهت Upload و Download، در یک گزارش گردآوری می‌شوند. آزمون‌های اجرا‌نشده نیز مشخص می‌مانند." to "TCP and UDP results for both upload and download are combined. Tests that have not run are clearly marked.",
+                "اشتراک‌گذاری گزارش PDF" to "Share PDF report",
+                "ارسال خلاصه متنی" to "Share text summary",
+                "Packet Loss Lab" to "Packet Loss Lab",
+                "سرور iperf3 (سرور باید از قبل در حالت Server فعال باشد)" to "iperf3 server (must be running in server mode)",
+                "انتخاب خودکار سرور رایگان و جایگزین در صورت قطعی" to "Auto-select public servers and try alternatives",
+                "در حالت خودکار، سرورها به‌ترتیب بررسی می‌شوند. برای استفاده از سرور خودتان، این گزینه را خاموش کنید." to "Auto mode checks servers in sequence. Turn this off to use your own server.",
+                "آدرس IP یا دامنه سرور" to "Server IP address or hostname",
+                "پورت iperf3 (پیش‌فرض 5201)" to "iperf3 port (default 5201)",
+                "۱. Packet Loss در UDP" to "1. UDP packet loss",
+                "اجرای تست UDP" to "Run UDP test",
+                "۲. افت پروب UDP حین Upload" to "2. UDP probe loss during upload",
+                "اجرای تست UDP زیر بار آپلود" to "Run UDP test during upload",
+                "هر خط یک مورد. خطی که با # شروع شود نادیده گرفته می‌شود." to "One item per line. Lines starting with # are ignored.",
+                "اهداف پینگ (هر خط یک مورد؛ host یا host:port برای حالت TCP)" to "Ping targets (one per line; host or host:port for TCP)",
+                "سرورهای DNS برای تست (هر خط یک IP)" to "DNS servers for testing (one IP per line)",
+                "دامنه‌های تست DNS" to "DNS test domains",
+                "سایت‌های بین‌المللی برای تست دسترسی" to "International websites for access checks",
+                "سایت‌های داخلی برای تست دسترسی" to "Local websites for access checks",
+                "آدرس فایل‌های تست سرعت دانلود" to "Download speed test file URLs",
+                "اجرای تست سرعت دانلود در تست کامل" to "Run download speed test during full test",
+                "در حالت خاموش، تست کامل بدون دانلود فایل حجیم اجرا می‌شود." to "When disabled, the full test skips large downloads.",
+                "اجرای تست آپلود و پایش UDP حین آپلود در تست کامل" to "Run upload test and UDP monitoring during full test",
+                "در صورت فعال‌سازی، تست آپلود به‌همراه پایش UDP اجرا می‌شود." to "When enabled, upload testing runs with UDP monitoring.",
+                "ذخیره" to "Save",
+                "بازگشت به پیش‌فرض" to "Restore defaults",
+                "هر سه نمودار هم‌زمان به‌روزرسانی می‌شوند. فاصله Refresh را از تب «تریس / پلاتر» تنظیم کنید." to "All three charts refresh together. Set the interval in Trace / Plotter.",
+                "آزمون مرحله‌ای DNS، TCP، TLS/SNI، HTTPS و شناسایی CDN؛ هر لایه جداگانه نتیجه‌گیری می‌شود و تشخیص فیلترینگ قطعی نیست." to "Layered DNS, TCP, TLS/SNI, HTTPS and CDN checks. Each layer is assessed separately; results are not definitive proof of filtering.",
+                "نام‌گذاری و مقایسه تست‌ها" to "Name and compare tests",
+                "هر تست با نام و زمان خودش ذخیره می‌شود؛ از فهرست می‌توانید دو یا چند تست را برای مقایسه انتخاب کنید." to "Each test is saved with its name and timestamp. Select multiple tests to compare.",
+                "استعلام مستقیم از DNS انتخاب‌شده، پایش زمان پاسخ و نمایش وضعیت رکوردهای مختلف." to "Query the selected DNS server, monitor response time and inspect record types.",
+                "نمودار زنده زمان پاسخ DNS · پایش پیوسته" to "Live DNS response-time chart",
+                "آزمون‌های واقعی UDP با موتور iperf3؛ آمار افت بسته و Jitter از گزارش سرور دریافت می‌شود." to "Real UDP tests powered by iperf3. Packet loss and jitter are read from the server report."
+            )
+            val contentRoot = findViewById<View>(android.R.id.content)
+            val root = (contentRoot as? android.view.ViewGroup)?.getChildAt(0) ?: contentRoot
+            root.layoutDirection = View.LAYOUT_DIRECTION_LTR
+            fun walk(view: View) {
+                if (view is TextView) {
+                    val original = view.text?.toString()
+                    if (original != null) translations[original]?.let { view.text = it }
+                    if (view is EditText) {
+                        val hint = view.hint?.toString()
+                        if (hint != null) translations[hint]?.let { view.hint = it }
+                    }
+                }
+                if (view is android.view.ViewGroup) {
+                    for (i in 0 until view.childCount) walk(view.getChildAt(i))
+                }
+            }
+            walk(root)
         }
     }
 
+    private fun isDarkTheme(): Boolean =
+        getSharedPreferences("netq", MODE_PRIVATE).getString("ui_theme", "light") == "dark"
+
+    private fun applyAppearanceColors() {
+        val dark = isDarkTheme()
+        val page = Color.parseColor(if (dark) "#0B1220" else "#F3F6FA")
+        val root = findViewById<View>(android.R.id.content)
+        root.setBackgroundColor(page)
+        intArrayOf(R.id.panelTest, R.id.panelPlot, R.id.panelSettings, R.id.panelChart,
+            R.id.panelFilter, R.id.panelDns, R.id.panelPacketLoss).forEach {
+            findViewById<View>(it)?.setBackgroundColor(page)
+        }
+        val tabBar = findViewById<View>(R.id.tabTest).parent?.parent as? View
+        tabBar?.setBackgroundColor(Color.parseColor(if (dark) "#101D30" else "#FFFFFF"))
+        // Keep primary content readable in both palettes without washing out the tab labels.
+        if (dark) {
+            val lightText = Color.parseColor("#E6EDF7")
+            fun recolor(view: View) {
+                if (view is TextView) {
+                    view.setTextColor(lightText)
+                    if (view is EditText) view.setHintTextColor(Color.parseColor("#91A4BB"))
+                }
+                if (view is android.view.ViewGroup) {
+                    for (i in 0 until view.childCount) recolor(view.getChildAt(i))
+                }
+            }
+            recolor(root)
+            val buttons = listOf(R.id.btnStart, R.id.btnHistory, R.id.btnCompareTests, R.id.btnShareTest,
+                R.id.btnPlot, R.id.btnSharePlot, R.id.btnFilterCheck, R.id.btnCompareFilter,
+                R.id.btnShareFilter, R.id.btnDnsLookup, R.id.btnAddDnsServer, R.id.btnUdpLoss,
+                R.id.btnUploadLoss, R.id.btnSave, R.id.btnReset)
+            buttons.forEach { findViewById<Button>(it)?.apply {
+                backgroundTintList = ColorStateList.valueOf(Color.parseColor("#26364D"))
+                setTextColor(lightText)
+            } }
+            listOf(R.id.btnStart, R.id.btnPlot, R.id.btnFilterCheck, R.id.btnDnsLookup,
+                R.id.btnUdpLoss, R.id.btnUploadLoss, R.id.btnSave).forEach {
+                findViewById<Button>(it)?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#0E9F9A"))
+            }
+            intArrayOf(R.id.tvStatus, R.id.tvLog, R.id.tvFilterResult, R.id.tvDnsLookupResult,
+                R.id.tvUdpLossResult, R.id.tvUploadLossResult, R.id.tvTable, R.id.tvPlotInfo).forEach {
+                findViewById<View>(it)?.setBackgroundColor(Color.parseColor("#162338"))
+            }
+        }
+        showPanel(0)
+    }
+
+    private fun applyReportPresentation() {
+        val dark = isDarkTheme()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val fill = Color.parseColor(if (dark) "#162338" else "#FFFFFF")
+        val stroke = Color.parseColor(if (dark) "#30445F" else "#DFE7F0")
+        val text = Color.parseColor(if (dark) "#E7EEF7" else "#263B53")
+        val reportIds = intArrayOf(
+            R.id.tvStatus, R.id.tvLog, R.id.tvFilterResult, R.id.tvDnsLookupResult,
+            R.id.tvUdpLossResult, R.id.tvUploadLossResult, R.id.tvAndroidConnectivityResult,
+            R.id.tvTable, R.id.tvPlotInfo, R.id.tvPlotPublicIp
+        )
+        reportIds.forEach { id ->
+            findViewById<TextView>(id)?.apply {
+                setTextColor(text)
+                textSize = when (id) { R.id.tvPlotInfo -> 13.5f; R.id.tvPlotPublicIp -> 15f; else -> 13.5f }
+                setLineSpacing(dp(5).toFloat(), 1.08f)
+                setPadding(dp(15), dp(14), dp(15), dp(14))
+                minHeight = dp(58)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(fill)
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), stroke)
+                }
+                elevation = dp(1).toFloat()
+                if (id == R.id.tvPlotPublicIp) {
+                    setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD))
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    textDirection = View.TEXT_DIRECTION_LTR
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR
+                }
+                if (id == R.id.tvTable) {
+                    typeface = Typeface.MONOSPACE
+                    textSize = 10f
+                    textDirection = View.TEXT_DIRECTION_LTR
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR
+                }
+            }
+        }
+    }
+
+
+    private data class GameProfile(
+        val name: String, val platform: String, val defaultHost: String,
+        val tcpPort: Int, val udpInfo: String, val note: String
+    )
+
+    // These are publisher/service HTTPS endpoints for a baseline TCP reachability check,
+    // not fixed match-server IPs. Match servers are selected dynamically by game/region.
+    private val gameProfiles = listOf(
+        GameProfile("Call of Duty: Mobile", "موبایل", "www.callofduty.com", 443, "UDP بازی با منطقه و نسخه تغییر می‌کند.", "این مقصد، وب‌سایت رسمی Activision است؛ IP سرور مسابقه ثابت نیست."),
+        GameProfile("PUBG Mobile", "موبایل", "www.pubgmobile.com", 443, "UDP بازی با منطقه و نسخه تغییر می‌کند.", "این مقصد، دامنه رسمی بازی است؛ سرور مسابقه هنگام بازی انتخاب می‌شود."),
+        GameProfile("Free Fire", "موبایل", "ff.garena.com", 443, "پورت‌های UDP به منطقه و نسخه وابسته‌اند.", "این مقصد دامنه سرویس Garena است، نه IP قطعی سرور مسابقه."),
+        GameProfile("Valorant", "کامپیوتر", "playvalorant.com", 443, "ترافیک بازی از UDP و بازه‌های منطقه‌ای استفاده می‌کند.", "این مقصد وب‌سایت رسمی بازی است؛ برای سنجش گیم‌پلی IP سرور مسابقه لازم است."),
+        GameProfile("Counter-Strike 2", "کامپیوتر", "store.steampowered.com", 443, "سرورهای بازی معمولاً UDP هستند و پورت Matchmaking می‌تواند متفاوت باشد.", "این مقصد سرویس Steam برای بررسی دسترسی پایه است؛ پورت 27015 را فقط برای سرور مشخصی که می‌شناسید وارد کنید."),
+        GameProfile("Dota 2", "کامپیوتر", "www.dota2.com", 443, "پورت‌ها و مقصدهای بازی به سرویس Steam و منطقه وابسته‌اند.", "این مقصد وب‌سایت رسمی Dota 2 است؛ IP سرور مسابقه پویاست."),
+        GameProfile("Fortnite", "کامپیوتر", "www.fortnite.com", 443, "ترافیک بازی و پورت‌های UDP به منطقه و پلتفرم وابسته‌اند.", "این مقصد دامنه رسمی Fortnite است، نه سرور مسابقه."),
+        GameProfile("Apex Legends", "کامپیوتر", "www.ea.com", 443, "سرورهای مسابقه بر اساس دیتاسنتر انتخابی تغییر می‌کنند.", "این مقصد سرویس EA برای بررسی دسترسی پایه است."),
+        GameProfile("EA SPORTS FC", "کامپیوتر / کنسول", "www.ea.com", 443, "پورت‌های بازی به پلتفرم و سرویس آنلاین وابسته‌اند.", "این مقصد سرویس EA است؛ سرور مسابقه IP ثابت عمومی ندارد."),
+        GameProfile("PlayStation Network", "کنسول", "www.playstation.com", 443, "پورت‌های TCP/UDP سرویس PSN به قابلیت مورد استفاده بستگی دارند.", "این مقصد وب‌سایت رسمی PlayStation برای بررسی دسترسی پایه است.")
+    )
+
+    private fun setupGamePanel() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        fun card(color: Int) = android.graphics.drawable.GradientDrawable().apply {
+            setColor(color); cornerRadius = dp(15).toFloat(); setStroke(dp(1), 0xFFE1E8F0.toInt())
+        }
+        fun label(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+            text = t; textSize = size; setTextColor(color); setPadding(dp(3), dp(5), dp(3), dp(5))
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+        fun field(h: String, value: String = "") = EditText(this).apply {
+            hint = h; setText(value); setSingleLine(true); textSize = 14f
+            setPadding(dp(12), dp(9), dp(12), dp(9)); background = card(if (isDarkTheme()) 0xFF1D2C40.toInt() else 0xFFF7FAFC.toInt())
+            setTextColor(if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF172B43.toInt())
+        }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(22)) }
+        root.addView(label("🎮  آزمون کیفیت اتصال بازی", 20f, if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF17324D.toInt(), true))
+        root.addView(label("بدون نصب بازی: یک بازی را انتخاب کن تا دسترسی DNS، پاسخ ICMP و اتصال TCP به سرویس رسمی آن بررسی شود.", 12f, 0xFF718096.toInt()))
+        val config = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(12), dp(13), dp(14))
+            background = card(if (isDarkTheme()) 0xFF17263A.toInt() else 0xFFFFFFFF.toInt())
+        }
+        config.addView(label("انتخاب بازی / پلتفرم", 13f, 0xFF087F8C.toInt(), true))
+        spGameProfile = Spinner(this)
+        spGameProfile.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            gameProfiles.map { it.name + "  •  " + it.platform })
+        config.addView(spGameProfile, LinearLayout.LayoutParams(-1, dp(50)))
+        config.addView(label("دامنه سرویس رسمی بازی — قابل ویرایش", 12f, 0xFF526579.toInt(), true))
+        etGameHost = field("دامنه یا IP مقصد", gameProfiles.first().defaultHost)
+        config.addView(etGameHost, LinearLayout.LayoutParams(-1, dp(52)))
+        config.addView(label("پورت TCP برای بررسی دسترسی سرویس", 12f, 0xFF526579.toInt(), true))
+        etGamePort = field("443", gameProfiles.first().tcpPort.toString())
+        etGamePort.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        val clearCaptureSelection = object : android.text.TextWatcher {
+            override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
+                selectedCaptureProtocol = null
+            }
+            override fun afterTextChanged(editable: android.text.Editable?) = Unit
+        }
+        etGameHost.addTextChangedListener(clearCaptureSelection)
+        etGamePort.addTextChangedListener(clearCaptureSelection)
+        config.addView(etGamePort, LinearLayout.LayoutParams(-1, dp(52)))
+        tvGameProtocolInfo = label("", 11f, 0xFF718096.toInt())
+        tvGameProtocolInfo.setPadding(dp(10), dp(9), dp(10), dp(9))
+        tvGameProtocolInfo.background = card(if (isDarkTheme()) 0xFF20344A.toInt() else 0xFFF0F6FA.toInt())
+        config.addView(tvGameProtocolInfo, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        root.addView(config, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        btnGameTest = Button(this).apply {
+            text = "▶  شروع آزمون بازی"; isAllCaps = false; textSize = 15f; minHeight = dp(54)
+            setTextColor(Color.WHITE); backgroundTintList = ColorStateList.valueOf(Color.parseColor("#087F8C"))
+        }
+        root.addView(btnGameTest, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(14) })
+        val resultCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = card(if (isDarkTheme()) 0xFF17263A.toInt() else 0xFFFFFFFF.toInt())
+        }
+        resultCard.addView(label("نتیجه آزمون", 14f, 0xFF087F8C.toInt(), true))
+        tvGameResult = label("هنوز آزمونی اجرا نشده است.", 13f, if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF263746.toInt())
+        tvGameResult.setTextIsSelectable(true); tvGameResult.setLineSpacing(dp(4).toFloat(), 1.05f)
+        resultCard.addView(tvGameResult)
+        val shareGame = Button(this).apply {
+            text = "اشتراک‌گذاری گزارش بازی"
+            isAllCaps = false
+            setOnClickListener {
+                val report = tvGameResult.text.toString()
+                if (report.isNotBlank() && report != "هنوز آزمونی اجرا نشده است.") share(report)
+                else Toast.makeText(this@MainActivity, "ابتدا آزمون را اجرا کنید.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        resultCard.addView(shareGame, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        root.addView(resultCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        root.addView(label("محدودیت مهم: ناشر PUBG فهرست عمومی و ثابتی از IP سرورهای مسابقه منتشر نکرده است. این آزمون دسترسی به دامنه رسمی و زیرساخت سرویس/CDN را می‌سنجد، نه پینگ قطعی داخل Match. برای سنجش Match Server باید IP واقعی همان مسابقه در دسترس باشد.", 11f, 0xFF9A6328.toInt()).apply {
+            setPadding(dp(12), dp(12), dp(12), dp(12)); background = card(if (isDarkTheme()) 0xFF382D22.toInt() else 0xFFFFF6E8.toInt())
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        panelGame = ScrollView(this).apply { visibility = View.GONE; isFillViewport = true; addView(root) }
+        (panelTest.parent as? android.widget.FrameLayout)?.addView(panelGame, android.widget.FrameLayout.LayoutParams(-1, -1))
+        val strip = findViewById<Button>(R.id.tabSettings).parent as? LinearLayout
+        val tab = Button(this).apply {
+            id = R.id.tabGame; text = if (isEnglishUi()) "🎮  Game" else "🎮  گیم"; isAllCaps = false; textSize = 12f; minWidth = dp(88); minHeight = dp(44)
+            setTextColor(if (isDarkTheme()) Color.WHITE else Color.DKGRAY)
+            backgroundTintList = ColorStateList.valueOf(if (isDarkTheme()) Color.parseColor("#26364D") else Color.parseColor("#EAF0F6"))
+            setOnClickListener { showPanel(7) }
+        }
+        if (strip != null) {
+            val settingsTab = strip.findViewById<Button>(R.id.tabSettings)
+            val settingsIndex = strip.indexOfChild(settingsTab).takeIf { it >= 0 } ?: strip.childCount
+            strip.addView(tab, settingsIndex, LinearLayout.LayoutParams(-2, dp(44)).apply {
+                marginStart = dp(5); marginEnd = dp(6)
+            })
+        }
+        spGameProfile.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val p = gameProfiles[position]
+                selectedCaptureProtocol = null
+                etGameHost.setText(p.defaultHost)
+                etGamePort.setText(p.tcpPort.toString())
+                tvGameProtocolInfo.text = "پلتفرم: " + p.platform +
+                    "\nمقصد پیش‌فرض TCP: " + p.defaultHost + ":" + p.tcpPort +
+                    "\nراهنمای UDP: " + p.udpInfo + "\n" + p.note +
+                    "\nتوجه: آزمون TCP دسترسی به این مقصد را می‌سنجد، نه Ping یا تأخیر داخل مسابقه را."
+            }
+        }
+        btnGameTest.setOnClickListener { runGameConnectivityTest() }
+    }
+
+    private fun importGameCapture(uri: Uri) {
+        tvGameCaptureSummary.text = "در حال خواندن و تحلیل فایل…"
+        gameCaptureResults.removeAllViews()
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 64 * 1024 * 1024) { "حجم فایل بیشتر از ۶۴ مگابایت است." }
+                            out.write(buffer, 0, count)
+                        }
+                        out.toByteArray()
+                    } ?: throw IllegalArgumentException("فایل قابل خواندن نیست.")
+                    GameCaptureAnalyzer.analyze(bytes)
+                }
+                tvGameCaptureSummary.text = buildString {
+                    append("فرمت: ${result.format}  •  بسته‌های خوانده‌شده: ${result.packetsRead}\n")
+                    append("بسته‌های IP/TCP/UDP تحلیل‌شده: ${result.packetsParsed}\n")
+                    append("مقصدهای استخراج‌شده: ${result.candidates.size}\n")
+                    append(result.note)
+                }
+                gameCaptureResults.removeAllViews()
+                if (result.candidates.isEmpty()) {
+                    val empty = TextView(this@MainActivity).apply {
+                        text = "مقصد قابل تحلیلی پیدا نشد. مطمئن شوید فایل شامل ترافیک IPv4/IPv6 روی Ethernet، Raw IP یا Linux Cooked است."
+                        textSize = 12f
+                        setTextColor(if (isDarkTheme()) 0xFFFFCC80.toInt() else 0xFF8A5A20.toInt())
+                        setPadding(0, 12, 0, 8)
+                    }
+                    gameCaptureResults.addView(empty)
+                }
+                result.candidates.take(20).forEachIndexed { index, candidate ->
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        setPadding(0, 8, 0, 8)
+                    }
+                    val details = TextView(this@MainActivity).apply {
+                        text = "${index + 1}. ${candidate.ip}:${candidate.port}/${candidate.protocol}\n" +
+                            "ارسال ${candidate.sentPackets} بسته • دریافت ${candidate.receivedPackets} بسته • " +
+                            "حجم ${android.text.format.Formatter.formatShortFileSize(this@MainActivity, candidate.totalBytes)}\n" +
+                            "مدت ${String.format(Locale.US, "%.1f", candidate.durationSeconds)} ثانیه • اطمینان: ${candidate.confidence}"
+                        textSize = 11f
+                        setTextColor(if (isDarkTheme()) 0xFFEAF1F8.toInt() else 0xFF263746.toInt())
+                        setPadding(0, 0, 6, 0)
+                    }
+                    row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                    val choose = Button(this@MainActivity).apply {
+                        text = "انتخاب"
+                        isAllCaps = false
+                        setOnClickListener {
+                            etGameHost.setText(candidate.ip)
+                            etGamePort.setText(candidate.port.toString())
+                            selectedCaptureProtocol = candidate.protocol
+                            tvGameProtocolInfo.text = if (candidate.protocol == "UDP") {
+                                "مقصد UDP از فایل ضبط انتخاب شد. آزمون فعلی تب Game فقط TCP Connect است و نتیجه آن کیفیت UDP یا تأخیر مسابقه را نشان نمی‌دهد."
+                            } else {
+                                "مقصد TCP از فایل ضبط انتخاب شد. آزمون TCP موجود برای بررسی برقراری اتصال این مقصد قابل استفاده است."
+                            }
+                            Toast.makeText(this@MainActivity, "مقصد انتخاب شد: ${candidate.ip}:${candidate.port}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    row.addView(choose)
+                    gameCaptureResults.addView(row)
+                    if (index < result.candidates.size - 1) {
+                        val divider = View(this@MainActivity).apply {
+                            setBackgroundColor(if (isDarkTheme()) 0xFF34465C.toInt() else 0xFFE4EAF0.toInt())
+                        }
+                        gameCaptureResults.addView(divider, LinearLayout.LayoutParams(-1, 1))
+                    }
+                }
+            } catch (e: Exception) {
+                tvGameCaptureSummary.text = "خطا در تحلیل فایل: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
+    }
+
+    private fun runGameConnectivityTest() {
+        if (gameTestJob?.isActive == true) {
+            gameTestJob?.cancel()
+            btnGameTest.text = "▶  شروع آزمون بازی"
+            return
+        }
+        val host = etGameHost.text.toString().trim()
+        val port = etGamePort.text.toString().trim().toIntOrNull()
+        if (host.isBlank() || port == null || port !in 1..65535) {
+            Toast.makeText(this, "دامنه/IP و پورت معتبر وارد کنید.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val profile = gameProfiles.getOrNull(spGameProfile.selectedItemPosition)
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        btnGameTest.text = "■  توقف آزمون"
+        tvGameResult.text = "در حال بررسی DNS، ICMP و TCP برای $host …"
+        gameTestJob = lifecycleScope.launch {
+            try {
+                val dnsStart = System.nanoTime()
+                val addresses = withContext(Dispatchers.IO) {
+                    InetAddress.getAllByName(host).mapNotNull { it.hostAddress }.distinct()
+                }
+                val dnsMs = (System.nanoTime() - dnsStart) / 1_000_000.0
+                tvGameResult.text = "DNS موفق شد؛ در حال سنجش پاسخ ICMP و اتصال TCP…"
+                val ping = withContext(Dispatchers.IO) { Net.icmpPing(host, 5) }
+                val tcp = withContext(Dispatchers.IO) { Net.tcpPing(host, port, 5) }
+                val pingResult = ping?.takeIf { it.received > 0 }
+                val pingUsable = pingResult?.received ?: 0
+                val tcpAvg = if (tcp.received > 0) tcp.avg else null
+                val pingLoss = pingResult?.loss
+                val verdict = when {
+                    addresses.isEmpty() -> "دامنه به IP تبدیل نشد؛ مشکل DNS یا دسترسی به دامنه وجود دارد."
+                    tcp.received == 0 && pingUsable == 0 -> "دامنه resolve شد، اما مقصد به ICMP و TCP پاسخ نداد؛ ممکن است فایروال یا محدودیت سمت سرویس وجود داشته باشد."
+                    pingLoss != null && pingLoss >= 20.0 -> "پاسخ ICMP ناپایدار است؛ نتیجه را با توجه به احتمال محدودسازی ICMP تفسیر کنید."
+                    tcp.received == 0 -> "پاسخ ICMP دریافت شد، اما اتصال TCP به پورت انتخابی برقرار نشد."
+                    else -> "دسترسی پایه به سرویس برقرار است. این نتیجه معادل Ping سرور مسابقه نیست."
+                }
+                tvGameResult.text = buildString {
+                    append("گزارش آزمون اتصال بازی\n━━━━━━━━━━━━━━━━━━━━\n")
+                    append("بازی: " + (profile?.name ?: "سفارشی") + "\n")
+                    append("پلتفرم: " + (profile?.platform ?: "سفارشی") + "\n")
+                    append("دامنه: " + host + "\n")
+                    append("IPهای DNS: " + (addresses.joinToString(", ").ifBlank { "یافت نشد" }) + "\n")
+                    append("پورت بررسی‌شده: " + port + "/TCP\n")
+                    append("زمان: " + stamp + "\n\n")
+                    append("زمان پاسخ DNS: " + String.format(Locale.US, "%.1f ms", dnsMs) + "\n")
+                    append("ICMP: " + if (pingResult != null) "دریافت ${pingResult.received} از ${pingResult.sent} بسته" else "پاسخی دریافت نشد / احتمال مسدود بودن ICMP")
+                    if (pingResult != null) {
+                        append("\nمیانگین Ping: " + String.format(Locale.US, "%.1f ms", pingResult.avg))
+                        append("\nکمینه / بیشینه Ping: " + String.format(Locale.US, "%.1f / %.1f ms", pingResult.min, pingResult.max))
+                        append("\nJitter: " + String.format(Locale.US, "%.1f ms", pingResult.jitter))
+                        append("\nICMP Packet Loss: " + String.format(Locale.US, "%.1f%%", pingResult.loss))
+                    }
+                    append("\n\nTCP Connect: " + tcp.received + " موفق از " + tcp.sent + " تلاش")
+                    append("\nTCP Connect متوسط: " + (tcpAvg?.let { String.format(Locale.US, "%.1f ms", it) } ?: "—"))
+                    append("\nTCP تلاش ناموفق: " + String.format(Locale.US, "%.1f%%", tcp.loss))
+                    append("\n\nارزیابی: " + verdict + "\n\n")
+                    append("توضیح: DNS زمان تبدیل نام به IP است؛ ICMP Ping پاسخ‌گویی IP را می‌سنجد؛ TCP Connect زمان برقراری اتصال به پورت را اندازه می‌گیرد. چون IPهای Match Server پابلیک و ثابت نیستند، این آزمون کیفیت دسترسی به سرویس رسمی/CDN را نشان می‌دهد، نه پینگ قطعی داخل مسابقه.")
+                }
+            } catch (e: CancellationException) {
+                tvGameResult.text = "آزمون توسط کاربر متوقف شد."
+                throw e
+            } catch (e: Exception) {
+                tvGameResult.text = "خطا در اجرای آزمون: " + (e.message ?: e.javaClass.simpleName)
+            } finally {
+                btnGameTest.text = "▶  شروع آزمون بازی"
+            }
+        }
+    }
+
+    private fun showPanel(i: Int) {
+        val panels = arrayOf(panelTest, panelPlot, panelSettings, panelChart, panelFilter, panelDns, panelPacketLoss, panelGame)
+        panels.forEachIndexed { index, panel ->
+            if (index == i) {
+                panel.alpha = 0f
+                panel.visibility = View.VISIBLE
+                panel.animate().alpha(1f).setDuration(160L).start()
+            } else {
+                panel.animate().cancel()
+                panel.visibility = View.GONE
+                panel.alpha = 1f
+            }
+        }
+        getSharedPreferences("netq", MODE_PRIVATE).edit().putInt("last_panel", i).apply()
+
+        val dark = isDarkTheme()
+        val tabIds = intArrayOf(R.id.tabTest, R.id.tabPlot, R.id.tabSettings, R.id.tabChart,
+            R.id.tabFilter, R.id.tabDns, R.id.tabPacketLoss, R.id.tabGame)
+        tabIds.forEachIndexed { index, id ->
+            findViewById<Button>(id)?.apply {
+                val selected = index == i
+                backgroundTintList = ColorStateList.valueOf(Color.parseColor(
+                    when {
+                        selected -> "#087F8C"
+                        dark -> "#26364D"
+                        else -> "#EAF0F6"
+                    }
+                ))
+                setTextColor(Color.parseColor(
+                    when {
+                        selected -> "#FFFFFF"
+                        dark -> "#DCE8F4"
+                        else -> "#34465C"
+                    }
+                ))
+                alpha = 1f
+            }
+        }
+        // Keep the active tab fully visible when the navigation strip is horizontally scrolled.
+        val activeTab = findViewById<Button>(tabIds[i])
+        activeTab.post {
+            val horizontal = (activeTab.parent?.parent as? android.widget.HorizontalScrollView)
+            horizontal?.smoothScrollTo(
+                (activeTab.left - (horizontal.width - activeTab.width) / 2).coerceAtLeast(0),
+                0
+            )
+        }
+    }
+
+    private data class PublicIperfServer(val host: String, val port: Int, val location: String)
+
+    // فهرست اولیه سرورهای عمومی که در فهرست‌های عمومی، پشتیبانی UDP برای آن‌ها ذکر شده است.
+    // وضعیت دسترسی هر سرور در زمان اجرای آزمون دوباره بررسی می‌شود.
+    private val publicIperfServers = listOf(
+        PublicIperfServer("iperf.online.net", 5200, "فرانسه - پاریس"),
+        PublicIperfServer("ping.online.net", 5200, "فرانسه - ویتری"),
+        PublicIperfServer("iperf3-vie-at.alwyzon.net", 5201, "اتریش - وین"),
+        PublicIperfServer("185.180.12.40", 5201, "اتریش - وین"),
+        PublicIperfServer("37.19.203.1", 5201, "بلغارستان - صوفیه"),
+        PublicIperfServer("138.199.14.66", 5201, "فرانسه - مارسی"),
+        PublicIperfServer("speedtest.uninet.az", 5201, "آذربایجان - باکو")
+    )
+
+
+    private fun isEnglishUi(): Boolean =
+        AppCompatDelegate.getApplicationLocales().toLanguageTags().startsWith("en")
+
+    private fun setupManualIperfServerManager() {
+        val english = isEnglishUi()
+        val prefs = getSharedPreferences("netq", MODE_PRIVATE)
+        manualIperfServers.clear()
+        val raw = prefs.getString("iperf_manual_servers", null)
+        if (!raw.isNullOrBlank()) {
+            try {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val name = item.optString("name").trim()
+                    val host = item.optString("host").trim()
+                    val port = item.optInt("port", -1)
+                    if (name.isNotBlank() && host.isNotBlank() && port in 1..65535) {
+                        manualIperfServers.add(ManualIperfServer(name, host, port))
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+        if (manualIperfServers.isEmpty()) {
+            val host = prefs.getString("iperf_host", "speedtest.uninet.az") ?: "speedtest.uninet.az"
+            val port = prefs.getInt("iperf_port", 5201).coerceIn(1, 65535)
+            manualIperfServers.add(ManualIperfServer("My first server", host, port))
+            persistManualIperfServers()
+        }
+        // Migrate only the app-generated default entry from the old 5200 fallback to iperf3's standard 5201.
+        if (manualIperfServers.size == 1) {
+            val saved = manualIperfServers[0]
+            if (saved.name == "My first server" &&
+                saved.host.equals("speedtest.uninet.az", ignoreCase = true) &&
+                saved.port == 5200
+            ) {
+                manualIperfServers[0] = ManualIperfServer(saved.name, saved.host, 5201)
+                persistManualIperfServers()
+            }
+        }
+        selectedManualIperfServer = prefs.getInt("iperf_manual_selected", 0).coerceIn(0, manualIperfServers.lastIndex)
+
+        val container = etIperfPort.parent as? LinearLayout ?: return
+        val index = container.indexOfChild(etIperfPort) + 1
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, (6 * resources.displayMetrics.density).toInt(), 0, 0)
+        }
+        spManualIperfServer = Spinner(this)
+        panel.addView(spManualIperfServer, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, (52 * resources.displayMetrics.density).toInt()
+        ))
+        manualIperfActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val add = Button(this).apply { text = if (english) "Add server" else "افزودن سرور" }
+        val edit = Button(this).apply { text = if (english) "Edit" else "ویرایش" }
+        val remove = Button(this).apply { text = if (english) "Delete" else "حذف" }
+        listOf(add, edit, remove).forEach { button ->
+            manualIperfActions.addView(button, LinearLayout.LayoutParams(0, (46 * resources.displayMetrics.density).toInt(), 1f))
+        }
+        panel.addView(manualIperfActions)
+        container.addView(panel, index)
+
+        add.setOnClickListener { showManualIperfDialog(null) }
+        edit.setOnClickListener {
+            manualIperfServers.getOrNull(selectedManualIperfServer)?.let { showManualIperfDialog(it) }
+        }
+        remove.setOnClickListener { removeManualIperfServer() }
+        spManualIperfServer.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position !in manualIperfServers.indices) return
+                selectedManualIperfServer = position
+                val selected = manualIperfServers[position]
+                etIperfHost.setText(selected.host)
+                etIperfPort.setText(selected.port.toString())
+                prefs.edit().putInt("iperf_manual_selected", position).apply()
+            }
+        }
+        refreshManualIperfUi()
+    }
+
+    private fun persistManualIperfServers() {
+        val arr = JSONArray()
+        manualIperfServers.forEach { server ->
+            arr.put(JSONObject().put("name", server.name).put("host", server.host).put("port", server.port))
+        }
+        getSharedPreferences("netq", MODE_PRIVATE).edit()
+            .putString("iperf_manual_servers", arr.toString())
+            .putInt("iperf_manual_selected", selectedManualIperfServer.coerceIn(0, maxOf(0, manualIperfServers.lastIndex)))
+            .apply()
+    }
+
+    private fun refreshManualIperfUi() {
+        if (!::spManualIperfServer.isInitialized) return
+        val manual = !cbAutoIperfServer.isChecked
+        spManualIperfServer.visibility = if (manual) View.VISIBLE else View.GONE
+        manualIperfActions.visibility = if (manual) View.VISIBLE else View.GONE
+        etIperfHost.visibility = if (manual) View.GONE else View.VISIBLE
+        etIperfPort.visibility = if (manual) View.GONE else View.VISIBLE
+        spManualIperfServer.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item,
+            manualIperfServers.map { it.name + " — " + it.host + ":" + it.port }
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        if (manualIperfServers.isNotEmpty()) {
+            selectedManualIperfServer = selectedManualIperfServer.coerceIn(0, manualIperfServers.lastIndex)
+            spManualIperfServer.setSelection(selectedManualIperfServer, false)
+            val selected = manualIperfServers[selectedManualIperfServer]
+            etIperfHost.setText(selected.host)
+            etIperfPort.setText(selected.port.toString())
+        }
+    }
+
+    private fun showManualIperfDialog(existing: ManualIperfServer?) {
+        val english = isEnglishUi()
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 0)
+        }
+        val name = EditText(this).apply { hint = if (english) "Server name" else "نام سرور"; setText(existing?.name ?: "") }
+        val host = EditText(this).apply {
+            hint = if (english) "Host / IP" else "هاست یا IP"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setText(existing?.host ?: "")
+        }
+        val port = EditText(this).apply {
+            hint = if (english) "Port (default 5201)" else "پورت (پیش‌فرض 5201)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(existing?.port?.toString() ?: "5201")
+        }
+        form.addView(name); form.addView(host); form.addView(port)
+        AlertDialog.Builder(this)
+            .setTitle(if (existing == null) { if (english) "Add iperf3 server" else "افزودن سرور iperf3" } else { if (english) "Edit iperf3 server" else "ویرایش سرور iperf3" })
+            .setView(form)
+            .setNegativeButton(if (english) "Cancel" else "انصراف", null)
+            .setPositiveButton(if (english) "Save" else "ذخیره") { _, _ ->
+                val n = name.text.toString().trim()
+                val h = host.text.toString().trim()
+                val p = port.text.toString().trim().toIntOrNull()
+                if (n.isBlank() || h.isBlank() || p == null || p !in 1..65535) {
+                    Toast.makeText(this, if (english) "Enter a name, valid host and port (1–65535)." else "نام، هاست و پورت معتبر (۱ تا ۶۵۵۳۵) وارد کنید.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                if (existing == null) {
+                    manualIperfServers.add(ManualIperfServer(n, h, p))
+                    selectedManualIperfServer = manualIperfServers.lastIndex
+                } else {
+                    val oldIndex = manualIperfServers.indexOf(existing)
+                    if (oldIndex >= 0) {
+                        manualIperfServers[oldIndex] = ManualIperfServer(n, h, p)
+                        selectedManualIperfServer = oldIndex
+                    }
+                }
+                persistManualIperfServers()
+                refreshManualIperfUi()
+                spManualIperfServer.setSelection(selectedManualIperfServer)
+            }.show()
+    }
+
+    private fun removeManualIperfServer() {
+        if (manualIperfServers.size <= 1) {
+            Toast.makeText(this, "At least one manual server must remain.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selected = manualIperfServers.getOrNull(selectedManualIperfServer) ?: return
+        AlertDialog.Builder(this)
+            .setTitle(if (isEnglishUi()) "Delete server" else "حذف سرور")
+            .setMessage(if (isEnglishUi()) "Delete " + selected.name + "?" else "سرور «" + selected.name + "» حذف شود؟")
+            .setNegativeButton(if (isEnglishUi()) "Cancel" else "انصراف", null)
+            .setPositiveButton(if (isEnglishUi()) "Delete" else "حذف") { _, _ ->
+                manualIperfServers.removeAt(selectedManualIperfServer)
+                selectedManualIperfServer = selectedManualIperfServer.coerceAtMost(manualIperfServers.lastIndex)
+                persistManualIperfServers()
+                refreshManualIperfUi()
+            }.show()
+    }
+
+    private fun manualIperfFailure(error: Exception, label: String): String {
+        val message = error.message ?: "خطای نامشخص"
+        val launchFailure = message.contains("موتور iperf3") || message.contains("اجرای موتور iperf3")
+        val category = if (launchFailure) "خطای اجرای موتور روی گوشی (پیش از شروع تست شبکه)" else "خطای آزمون یا ارتباط با سرور"
+        if (cbAutoIperfServer.isChecked) return "$label — $category: $message"
+        val selected = manualIperfServers.getOrNull(selectedManualIperfServer)
+        return "$label — $category\nسرور انتخابی: " +
+            (selected?.host ?: etIperfHost.text.toString()) + ":" +
+            (selected?.port?.toString() ?: etIperfPort.text.toString()) +
+            "\nشرح خطا: $message\nدر حالت دستی، سرور جایگزین یا DNS fallback امتحان نمی‌شود."
+    }
+
+    private suspend fun runIperfTcpWithFallback(durationSeconds: Int, parallelStreams: Int, reverse: Boolean): Net.IperfTcpResult {
+        if (!cbAutoIperfServer.isChecked) {
+            val (host, port) = iperfServer()
+            return withContext(Dispatchers.IO) { Net.iperfTcpTest(this@MainActivity, host, port, durationSeconds, parallelStreams, reverse) }
+        }
+        val errors = ArrayList<String>()
+        for (server in publicIperfServers) {
+            try {
+                val result = withContext(Dispatchers.IO) { Net.iperfTcpTest(this@MainActivity, server.host, server.port, durationSeconds, parallelStreams, reverse) }
+                etIperfHost.setText(server.host)
+                etIperfPort.setText(server.port.toString())
+                getSharedPreferences("netq", MODE_PRIVATE).edit().putString("iperf_host", server.host).putInt("iperf_port", server.port).apply()
+                return result
+            } catch (e: Exception) { errors.add("${server.location} (${server.host}:${server.port}): ${e.message ?: "خطای اتصال"}") }
+        }
+        throw IllegalStateException("هیچ سرور عمومی آزمون TCP را کامل نکرد.\n" + errors.joinToString("\n") + "\nسرور دستی iperf3 را انتخاب کنید.")
+    }
+
+    private fun runTcpDirectionTest(reverse: Boolean) {
+        val button = findViewById<Button>(if (reverse) R.id.btnTcpDownload else R.id.btnTcpUpload)
+        val resultView = if (reverse) tvTcpDownloadResult else tvTcpUploadResult
+        val streams = etIperfStreams.text.toString().trim().toIntOrNull()
+        val duration = etIperfDuration.text.toString().trim().toIntOrNull()
+        if (streams == null || streams !in 1..16) { resultView.text = "تعداد جریان موازی باید بین 1 تا 16 باشد."; etIperfStreams.requestFocus(); return }
+        if (duration == null || duration !in 5..60) { resultView.text = "مدت آزمون باید بین 5 تا 60 ثانیه باشد."; etIperfDuration.requestFocus(); return }
+        button.isEnabled = false
+        val direction = if (reverse) "TCP Reverse / Download" else "TCP Upload"
+        resultView.text = "⏳ آزمون $direction در حال اجراست…\nجریان‌ها: $streams • مدت: $duration ثانیه"
+        lifecycleScope.launch {
+            try {
+                val publicIp = fetchPublicIp()
+                val result = runIperfTcpWithFallback(duration, streams, reverse)
+                val report = formatIperfTcpReport(publicIp, result)
+                if (reverse) lastTcpDownloadReport = report else lastTcpUploadReport = report
+                resultView.text = report
+            } catch (e: Exception) {
+                val errorReport = "⚠ آزمون $direction تکمیل نشد\n${e.message ?: "خطای نامشخص"}\n\nاین وضعیت به‌معنای Retr یا Packet Loss نیست."
+                if (reverse) lastTcpDownloadReport = errorReport else lastTcpUploadReport = errorReport
+                resultView.text = errorReport
+            } finally { button.isEnabled = true }
+        }
+    }
+
+    private fun formatIperfTcpReport(publicIp: String, result: Net.IperfTcpResult): String = buildString {
+        val en = isEnglishUi()
+        append(if (en) "NETQUALITY • TCP QUALITY REPORT\n" else "NETQUALITY • گزارش کیفیت TCP\n")
+        append((if (en) "Direction: " else "جهت: ") + (if (result.reverse) if (en) "Download (Reverse)\n" else "دانلود (Reverse)\n" else if (en) "Upload\n" else "آپلود\n"))
+        append((if (en) "Public IP: " else "IP عمومی: ") + publicIp + "\n")
+            if (publicIpCacheSource.isNotBlank()) append((if (en) "IP source: " else "منبع IP: ") + publicIpCacheSource + "\n")
+        if (publicIpCacheSource.isNotBlank()) append((if (en) "IP source: " else "منبع IP: ") + publicIpCacheSource + "\n")
+        append((if (en) "Server: " else "سرور: ") + "${result.host}:${result.port}\n")
+        append("Throughput: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n")
+        append("TCP Retr: ${result.retransmits?.toString() ?: if (en) "Unavailable" else "در دسترس نیست"}")
+        if (result.retransmits != null) append(if (en) " (sender-side retransmissions)" else " (ارسال مجدد در سمت فرستنده)")
+        append("\n" + (if (en) "Parallel streams: " else "جریان‌های موازی: ") + "${result.parallelStreams}\n")
+        append((if (en) "Duration: " else "مدت آزمون: ") + "${result.durationSeconds} " + (if (en) "seconds\n" else "ثانیه\n"))
+        append(if (en) "Retr counts TCP segments retransmitted by the sender; it is not a UDP metric." else "توجه: Retr تعداد بازفرستادگی‌های TCP در سمت فرستنده است و شاخص UDP نیست.")
+    }
+
+    private fun formatIperfUdpReport(publicIp: String, result: Net.IperfUdpResult, title: String): String =
+        buildString {
+            val en = isEnglishUi()
+            append(if (en) "NETQUALITY • UDP QUALITY REPORT\n" else "NETQUALITY • گزارش کیفیت UDP\n")
+            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+            append((if (en) "Test: " else "نتیجه آزمون: ") + title + "\n")
+            append((if (en) "Public IP: " else "IP عمومی: ") + publicIp + "\n")
+            append((if (en) "Server: " else "سرور: ") + "${result.host}:${result.port}\n")
+            append((if (en) "Duration: " else "مدت آزمون: ") + "${result.durationSeconds} " + (if (en) "seconds\n" else "ثانیه\n"))
+            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+            append(if (en) "PERFORMANCE SUMMARY\n" else "خلاصه عملکرد\n")
+            append("Packet Loss   ${"%.3f".format(Locale.US, result.lossPercent)}%\n")
+            append("Jitter        ${"%.2f".format(Locale.US, result.jitterMs)} ms\n")
+            append("Throughput    ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n")
+            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+            append(if (en) "TEST SETTINGS\n" else "تنظیمات آزمون\n")
+            append((if (en) "Requested total rate: " else "نرخ کل درخواستی: ") + result.bitrate + "\n")
+            append((if (en) "Parallel streams: " else "جریان‌های موازی: ") + result.parallelStreams + "\n")
+            append((if (en) "Direction: " else "جهت: ") + (if (result.reverse) if (en) "Server to device (Download / Reverse)\n" else "سرور به گوشی (Download / Reverse)\n" else if (en) "Device to server (Upload)\n" else "گوشی به سرور (Upload)\n"))
+            append((if (en) "Total datagrams: " else "کل بسته‌های مبنای آمار: ") + result.sentPackets + "\n")
+            append((if (en) "Received datagrams: " else "بسته‌های دریافت‌شده: ") + result.receivedPackets + "\n")
+            append((if (en) "Lost datagrams: " else "بسته‌های ازدست‌رفته: ") + result.lostPackets + "\n")
+            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+            append(if (en) "Loss and jitter are based on iperf3 receiver statistics; connection errors are not counted as packet loss." else "روش محاسبه: آمار سمت گیرنده iperf3؛ خطای اتصال یا نبود آمار سرور به‌عنوان Packet Loss ثبت نمی‌شود.")
+        }
+
+    private fun buildPacketReportText(): String {
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        val en = isEnglishUi()
+        return buildString {
+            append(if (en) "NETQUALITY | TCP + UDP CONNECTION QUALITY REPORT\nDate: $stamp\n\n" else "NETQUALITY | گزارش جامع کیفیت TCP و UDP\nزمان: $stamp\n\n")
+            append("━━━━━━━━━━ TCP ━━━━━━━━━━\n")
+            append(lastTcpUploadReport ?: if (en) "TCP Upload: Not run" else "TCP Upload: اجرا نشده است")
+            append("\n\n")
+            append(lastTcpDownloadReport ?: if (en) "TCP Reverse Download: Not run" else "TCP Reverse Download: اجرا نشده است")
+            append("\n\n━━━━━━━━━━ UDP ━━━━━━━━━━\n")
+            append(lastUdpUploadReport ?: if (en) "UDP Upload: Not run" else "UDP Upload: اجرا نشده است")
+            append("\n\n")
+            append(lastUdpDownloadReport ?: if (en) "UDP Reverse Download: Not run" else "UDP Reverse Download: اجرا نشده است")
+        }
+    }
+
+    private fun sharePacketReportPdf() {
+        if (lastTcpUploadReport == null && lastTcpDownloadReport == null && lastUdpUploadReport == null && lastUdpDownloadReport == null) {
+            Toast.makeText(this, "ابتدا حداقل یک آزمون اجرا کنید.", Toast.LENGTH_SHORT).show(); return
+        }
+        val pdf = PdfDocument()
+        try {
+            val text = buildPacketReportText()
+            val lines = text.lines()
+            val width = 595
+            val height = 842
+            val margin = 42f
+            val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(31, 48, 68); textSize = 11f }
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(8, 127, 140); textSize = 19f
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            }
+            var index = 0
+            var pageNo = 1
+            while (index < lines.size) {
+                val page = pdf.startPage(PdfDocument.PageInfo.Builder(width, height, pageNo).create())
+                val canvas = page.canvas
+                canvas.drawColor(Color.WHITE)
+                canvas.drawText("NETQUALITY", margin, 42f, titlePaint)
+                canvas.drawText("TCP + UDP | CONNECTION QUALITY REPORT", margin, 61f, bodyPaint)
+                var y = 88f
+                while (index < lines.size && y < height - 48f) {
+                    val line = lines[index]
+                    val layout = android.text.StaticLayout.Builder.obtain(line, 0, line.length, bodyPaint, width - (margin * 2).toInt())
+                        .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
+                    canvas.save(); canvas.translate(margin, y); layout.draw(canvas); canvas.restore()
+                    y += maxOf(16f, layout.height.toFloat() + 5f)
+                    index++
+                }
+                canvas.drawText("NetQuality • $pageNo", margin, height - 22f, bodyPaint)
+                pdf.finishPage(page); pageNo++
+            }
+            val file = File(cacheDir, "NetQuality-Connection-Report.pdf")
+            FileOutputStream(file).use { pdf.writeTo(it) }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"; putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "NetQuality TCP + UDP Report")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "ارسال گزارش PDF"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "ساخت یا اشتراک گزارش ناموفق بود: ${e.message}", Toast.LENGTH_LONG).show()
+        } finally { pdf.close() }
+    }
+
+    private suspend fun runIperfUdpWithFallback(
+        totalMbps: Double, durationSeconds: Int, parallelStreams: Int, reverse: Boolean
+    ): Net.IperfUdpResult {
+        if (!cbAutoIperfServer.isChecked) {
+            val (host, port) = iperfServer()
+            return withContext(Dispatchers.IO) {
+                Net.iperfUdpTest(this@MainActivity, host, port, totalMbps, durationSeconds, parallelStreams, reverse)
+            }
+        }
+        val errors = ArrayList<String>()
+        for (server in publicIperfServers) {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    Net.iperfUdpTest(this@MainActivity, server.host, server.port, totalMbps, durationSeconds, parallelStreams, reverse)
+                }
+                etIperfHost.setText(server.host)
+                etIperfPort.setText(server.port.toString())
+                getSharedPreferences("netq", MODE_PRIVATE).edit()
+                    .putString("iperf_host", server.host).putInt("iperf_port", server.port).apply()
+                return result
+            } catch (e: Exception) {
+                errors.add("${server.location} (${server.host}:${server.port}): ${e.message ?: "خطای اتصال"}")
+            }
+        }
+        throw IllegalStateException("هیچ‌یک از سرورهای عمومی آزمون UDP را با تنظیمات انتخاب‌شده کامل نکردند.\n" +
+            errors.joinToString("\n") + "\nحالت خودکار را خاموش و سرور iperf3 دیگری انتخاب کنید.")
+    }
     private fun iperfServer(): Pair<String, Int> {
+        if (!cbAutoIperfServer.isChecked) {
+            val selected = manualIperfServers.getOrNull(selectedManualIperfServer)
+                ?: throw IllegalStateException("Select a manual iperf3 server.")
+            require(selected.host.isNotBlank() && selected.port in 1..65535) { "Invalid selected server settings." }
+            return selected.host to selected.port
+        }
         val host = etIperfHost.text.toString().trim()
         val port = etIperfPort.text.toString().trim().toIntOrNull()
         require(host.isNotBlank()) { "آدرس سرور iperf3 را وارد کنید." }
@@ -332,112 +1429,168 @@ class MainActivity : AppCompatActivity() {
         return host to port
     }
 
-    private fun runStandaloneUdpLoss() {
-        val button = findViewById<Button>(R.id.btnUdpLoss)
-        button.isEnabled = false
-        tvUdpLossResult.text = "آزمون واقعی iperf3 UDP با نرخ 1 Mbps در حال اجراست..."
-        lifecycleScope.launch {
-            try {
-                val (host, port) = iperfServer()
-                val result = withContext(Dispatchers.IO) {
-                    Net.iperfUdpTest(this@MainActivity, host, port, "1M", 10)
-                }
-                tvUdpLossResult.text = "سرور: ${result.host}:${result.port}\nنرخ هدف: ${result.bitrate}\nبسته‌های گزارش‌شده: ${result.sentPackets}\nبسته‌های ازدست‌رفته: ${result.lostPackets}\nPacket Loss: ${"%.2f".format(Locale.US, result.lossPercent)}%\nJitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\nنرخ واقعی: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps"
-            } catch (e: Exception) {
-                tvUdpLossResult.text = "آزمون ناموفق بود: ${e.message ?: "خطای نامشخص"}\nممکن است سرور عمومی در دسترس نباشد یا UDP/5201 را محدود کرده باشد."
-            } finally { button.isEnabled = true }
-        }
-    }
+    private fun runStandaloneUdpLoss() = runUdpDirectionTest(reverse = false)
 
-    private fun runUploadUdpLoss() {
-        val button = findViewById<Button>(R.id.btnUploadLoss)
+    private fun runUploadUdpLoss() = runUdpDirectionTest(reverse = true)
+
+    private fun runUdpDirectionTest(reverse: Boolean) {
+        val button = findViewById<Button>(if (reverse) R.id.btnUploadLoss else R.id.btnUdpLoss)
+        val resultView = if (reverse) tvUploadLossResult else tvUdpLossResult
+        val totalMbps = etIperfBitrate.text.toString().trim().replace(',', '.').toDoubleOrNull()
+        val streams = etIperfStreams.text.toString().trim().toIntOrNull()
+        val duration = etIperfDuration.text.toString().trim().toIntOrNull()
+        if (totalMbps == null || !totalMbps.isFinite() || totalMbps !in 0.1..1000.0) {
+            resultView.text = "مقدار پهنای باند معتبر نیست؛ عددی بین 0.1 تا 1000 Mbps وارد کنید."
+            etIperfBitrate.requestFocus()
+            return
+        }
+        if (streams == null || streams !in 1..16) {
+            resultView.text = "تعداد جریان موازی باید عددی بین 1 تا 16 باشد."
+            etIperfStreams.requestFocus()
+            return
+        }
+        if (duration == null || duration !in 5..60) {
+            resultView.text = "مدت آزمون باید عددی بین 5 تا 60 ثانیه باشد."
+            etIperfDuration.requestFocus()
+            return
+        }
         button.isEnabled = false
-        tvUploadLossResult.text = "آزمون UDP Upload با نرخ هدف 10 Mbps در حال اجراست..."
+        val direction = if (reverse) "دانلود UDP (Reverse)" else "آپلود UDP"
+        resultView.text = "⏳ آزمون $direction در حال اجراست...\nنرخ کل: $totalMbps Mbps  •  جریان موازی: $streams  •  مدت: $duration ثانیه"
         lifecycleScope.launch {
             try {
-                val (host, port) = iperfServer()
-                val result = withContext(Dispatchers.IO) {
-                    Net.iperfUdpTest(this@MainActivity, host, port, "10M", 15)
-                }
-                tvUploadLossResult.text = "آزمون UDP Upload به سرور ${result.host}:${result.port}\nنرخ هدف ارسال: ${result.bitrate}\nبسته‌های ارسالی/گزارش‌شده: ${result.sentPackets}\nبسته‌های ازدست‌رفته: ${result.lostPackets}\nPacket Loss در مسیر Upload: ${"%.2f".format(Locale.US, result.lossPercent)}%\nJitter: ${"%.2f".format(Locale.US, result.jitterMs)} ms\nنرخ دریافت‌شده در سرور: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n\nاین آزمون افت بسته‌های UDP ارسالی از گوشی به سرور را می‌سنجد؛ آزمون اشباع هم‌زمان TCP نیست."
+                val publicIp = fetchPublicIp()
+                val result = runIperfUdpWithFallback(totalMbps, duration, streams, reverse)
+                val report = formatIperfUdpReport(
+                    publicIp, result,
+                    if (reverse) "UDP Reverse • Download" else "UDP Normal • Upload"
+                )
+                if (reverse) lastUdpDownloadReport = report else lastUdpUploadReport = report
+                resultView.text = report
             } catch (e: Exception) {
-                tvUploadLossResult.text = "آزمون ناموفق بود: ${e.message ?: "خطای نامشخص"}\nممکن است سرور عمومی در دسترس نباشد یا UDP/5201 را محدود کرده باشد."
+                val errorReport = buildString {
+                    append("⚠ آزمون UDP قابل تکمیل نبود\n")
+                    append("جهت: $direction\nنرخ کل: $totalMbps Mbps  •  جریان موازی: $streams\n\n")
+                    append(if (cbAutoIperfServer.isChecked) e.message ?: "هیچ سرور عمومی آزمون را کامل نکرد."
+                        else manualIperfFailure(e, if (reverse) "UDP Reverse" else "UDP Upload"))
+                    append("\n\nتا زمانی که آمار معتبر سمت گیرنده دریافت نشود، Packet Loss قابل اعلام نیست.")
+                }
+                if (reverse) lastUdpDownloadReport = errorReport else lastUdpUploadReport = errorReport
+                resultView.text = errorReport
             } finally { button.isEnabled = true }
         }
     }
 
     private fun checkFilterAccess() {
         val presets = listOf("facebook.com", "instagram.com", "youtube.com", "t.me", "x.com", "whatsapp.com", "google.com")
-        val custom = etFilterDomain.text.toString().trim()
-            .removePrefix("https://").removePrefix("http://").substringBefore("/")
-        val domain = if (custom.isNotBlank()) custom else presets.getOrElse(spFilterSite.selectedItemPosition) { presets.first() }
-        if (domain.isBlank() || !domain.contains(".")) {
-            Toast.makeText(this, "یک دامنه معتبر وارد کنید", Toast.LENGTH_SHORT).show()
-            return
+        val custom = etFilterDomain.text.toString().trim().removePrefix("https://").removePrefix("http://").substringBefore("/")
+        val domain = (if (custom.isNotBlank()) custom else presets.getOrElse(spFilterSite.selectedItemPosition) { presets.first() }).trim().trimEnd('.').lowercase(Locale.ROOT)
+        if (domain.isBlank() || !domain.contains(".") || domain.any { it.isWhitespace() }) {
+            Toast.makeText(this, "یک دامنه معتبر وارد کنید", Toast.LENGTH_SHORT).show(); return
         }
         btnFilterCheck.isEnabled = false
         filterProgress.visibility = View.VISIBLE
-        tvFilterResult.text = "در حال بررسی $domain …\nلطفاً تا پایان آزمون صبر کنید."
-        lifecycleScope.launch {
-            try {
-                val dnsMs = withContext(Dispatchers.IO) {
-                    try {
-                        val start = System.nanoTime()
-                        InetAddress.getAllByName(domain)
-                        (System.nanoTime() - start) / 1_000_000
-                    } catch (_: Exception) { null }
+        val steps = linkedMapOf("DNS سیستم" to "در انتظار", "DNS جایگزین 1.1.1.1" to "در انتظار", "DNS جایگزین 8.8.8.8" to "در انتظار", "DNS مخابرات 5.200.200.200" to "در انتظار", "DNS زیرساخت 2.189.44.44" to "در انتظار", "TCP/443 مقصد" to "در انتظار", "TCP/443 کنترلی" to "در انتظار", "TLS با SNI" to "در انتظار", "HTTPS" to "در انتظار", "CDN و اطلاعات IP" to "در انتظار")
+        fun renderProgress() {
+            tvFilterResult.text = buildString {
+                append("بررسی مرحله‌ای دامنه: $domain\n")
+                append("✓ یعنی آزمون همان لایه موفق شده است؛ موفقیت یک لایه سلامت همه لایه‌ها را ثابت نمی‌کند.\n\n")
+                steps.forEach { (name, status) ->
+                    val mark = when (status) { "موفق" -> "✓"; "ناموفق" -> "✕"; "در حال اجرا" -> "…"; else -> "○" }
+                    append("$mark  $name — $status\n")
                 }
-                val targetTcp = withContext(Dispatchers.IO) { Net.tcpOnce(domain, 443, 5000) }
-                val controlTcp = withContext(Dispatchers.IO) { Net.tcpOnce("1.1.1.1", 443, 5000) }
-                val https = withContext(Dispatchers.IO) { Net.httpCheck("https://$domain", false) }
-                val infra = withContext(Dispatchers.IO) { Net.inspectSiteInfrastructure(domain) }
-                val verdict = when {
-                    https.code != null && https.code in 200..399 -> "قابل دسترس"
-                    dnsMs == null && controlTcp != null -> "احتمال اختلال یا محدودیت DNS"
-                    targetTcp == null && controlTcp != null -> "احتمال محدودیت اختصاصی مقصد یا مسیر دسترسی"
-                    targetTcp != null && https.code == null -> "TCP برقرار است؛ مشکل در TLS یا لایه HTTPS محتمل است"
-                    https.code == 403 || https.code == 451 -> "پاسخ محدودکننده HTTP دریافت شد؛ علت می‌تواند سیاست سرور یا فیلترینگ باشد"
-                    else -> "نتیجه نامشخص؛ شواهد برای تشخیص فیلترینگ کافی نیست"
-                }
-                val colorHint = when {
-                    https.code != null && https.code in 200..399 -> "وضعیت: قابل دسترس"
-                    dnsMs == null || targetTcp == null -> "وضعیت: نیازمند بررسی"
-                    else -> "وضعیت: اختلال در لایه بالاتر"
-                }
-                tvFilterResult.text = buildString {
-                    append("دامنه: $domain\n\n")
-                    append("نتیجه: $verdict\n\n")
-                    append("DNS: ").append(dnsMs?.let { "موفق (${it}ms)" } ?: "ناموفق").append("\n")
-                    append("TCP/443 مقصد: ").append(targetTcp?.let { "موفق (${f0(it)}ms)" } ?: "ناموفق").append("\n")
-                    append("TCP/443 مقصد کنترلی 1.1.1.1: ").append(controlTcp?.let { "موفق (${f0(it)}ms)" } ?: "ناموفق").append("\n")
-                    append("HTTPS: ").append(https.code?.toString() ?: "بدون پاسخ (${https.err ?: "خطا"})").append("\n")
-                    append("زمان پاسخ HTTPS: ${https.ms}ms\n\n")
-                    append("── اطلاعات IP و CDN ──\n")
-                    append("IPهای پاسخ DNS: ").append(infra.ips.joinToString(", ").ifBlank { "دریافت نشد" }).append("\n")
-                    append("CDN / شبکه محافظ: ${infra.cdn}\n")
-                    infra.serverHeader?.let { append("Server header: $it\n") }
-                    infra.org?.let { append("سازمان/شبکه IP: $it\n") }
-                    infra.country?.let { append("کشور تخمینی IP: $it\n") }
-                    infra.city?.let { append("شهر تخمینی IP: $it\n") }
-                    infra.cfRay?.let { append("CF-Ray: $it\n") }
-                    infra.colo?.let { append("Cloudflare PoP (کد مرکز پاسخ‌گو): $it\n") }
-                    append(infra.geoNote ?: "").append("\n\n")
-                    append("تفسیر: $colorHint\n\n")
-                    append("توجه: موفق بودن Ping یا TCP به معنی نبود فیلترینگ نیست. این آزمون فقط از اتصال فعلی گوشی استفاده می‌کند. برای مقایسه، آن را روی اینترنت مخابرات، همراه اول و سایر اپراتورها جداگانه اجرا کنید. نتیجه قطعی فیلترینگ فقط با مقایسه چند مسیر و بررسی دقیق‌تر قابل اعلام است.")
-                    append("\n\nاپراتور ثبت‌شده: ").append(spFilterOperator.selectedItem.toString())
-                }
-                getSharedPreferences("netq", MODE_PRIVATE).edit()
-                    .putString("filter_result_${spFilterOperator.selectedItem}", tvFilterResult.text.toString())
-                    .apply()
-            } catch (e: Exception) {
-                tvFilterResult.text = "خطا در اجرای آزمون: ${e.message ?: e.javaClass.simpleName}"
-            } finally {
-                filterProgress.visibility = View.GONE
-                btnFilterCheck.isEnabled = true
             }
         }
+        fun setStep(name: String, status: String) { steps[name] = status; renderProgress() }
+        renderProgress()
+        lifecycleScope.launch {
+            try {
+                val publicIp = fetchPublicIp()
+                setStep("DNS سیستم", "در حال اجرا")
+                val dnsMs = withContext(Dispatchers.IO) { try { val t = System.nanoTime(); InetAddress.getAllByName(domain); (System.nanoTime() - t) / 1_000_000 } catch (_: Exception) { null } }
+                setStep("DNS سیستم", if (dnsMs != null) "موفق" else "ناموفق")
+                setStep("DNS جایگزین 1.1.1.1", "در حال اجرا")
+                val dnsCf = withContext(Dispatchers.IO) { Net.dnsQuery("1.1.1.1", domain, 3000) }
+                setStep("DNS جایگزین 1.1.1.1", if (dnsCf != null && dnsCf >= 0) "موفق" else "ناموفق")
+                setStep("DNS جایگزین 8.8.8.8", "در حال اجرا")
+                val dnsGoogle = withContext(Dispatchers.IO) { Net.dnsQuery("8.8.8.8", domain, 3000) }
+                setStep("DNS جایگزین 8.8.8.8", if (dnsGoogle != null && dnsGoogle >= 0) "موفق" else "ناموفق")
+                setStep("DNS مخابرات 5.200.200.200", "در حال اجرا")
+                val dnsMokhaberat = withContext(Dispatchers.IO) { Net.dnsQuery("5.200.200.200", domain, 3500) }
+                setStep("DNS مخابرات 5.200.200.200", if (dnsMokhaberat != null && dnsMokhaberat >= 0) "موفق" else "ناموفق")
+                setStep("DNS زیرساخت 2.189.44.44", "در حال اجرا")
+                val dnsInfrastructure = withContext(Dispatchers.IO) { Net.dnsQuery("2.189.44.44", domain, 3500) }
+                setStep("DNS زیرساخت 2.189.44.44", if (dnsInfrastructure != null && dnsInfrastructure >= 0) "موفق" else "ناموفق")
+                setStep("TCP/443 مقصد", "در حال اجرا")
+                val tcp = withContext(Dispatchers.IO) { Net.tcpOnce(domain, 443, 5000) }
+                setStep("TCP/443 مقصد", if (tcp != null) "موفق" else "ناموفق")
+                setStep("TCP/443 کنترلی", "در حال اجرا")
+                val control = withContext(Dispatchers.IO) { Net.tcpOnce("1.1.1.1", 443, 5000) }
+                setStep("TCP/443 کنترلی", if (control != null) "موفق" else "ناموفق")
+                setStep("TLS با SNI", "در حال اجرا")
+                val tls = withContext(Dispatchers.IO) { Net.tlsOnce(domain, 6000) }
+                setStep("TLS با SNI", if (tls != null) "موفق" else "ناموفق")
+                setStep("HTTPS", "در حال اجرا")
+                val https = withContext(Dispatchers.IO) { Net.httpCheck("https://$domain", false) }
+                setStep("HTTPS", if (https.code != null) "موفق" else "ناموفق")
+                setStep("CDN و اطلاعات IP", "در حال اجرا")
+                val infra = withContext(Dispatchers.IO) { Net.inspectSiteInfrastructure(domain) }
+                setStep("CDN و اطلاعات IP", if (infra.ips.isNotEmpty() || infra.cname != null || infra.evidence.isNotEmpty()) "موفق" else "نامشخص")
+                val verdict = when {
+                    https.code != null && https.code in 200..399 -> "سایت از مسیر فعلی قابل دسترس است"
+                    listOf(dnsMs, dnsCf, dnsGoogle, dnsMokhaberat, dnsInfrastructure).all { it == null || it < 0 } && control != null -> "احتمال اختلال DNS؛ هیچ‌یک از DNSهای آزمایش‌شده پاسخ معتبر ندادند"
+                    tcp == null && control != null -> "احتمال محدودیت یا اختلال اختصاصی در مسیر مقصد؛ اتصال کنترلی برقرار است"
+                    tcp != null && tls == null -> "TCP برقرار است اما TLS/SNI ناموفق است؛ احتمال اختلال TLS، گواهی یا بازرسی مسیر"
+                    https.code == 403 || https.code == 451 -> "سرور پاسخ HTTP محدودکننده داده؛ به‌تنهایی اثبات فیلترینگ شبکه نیست"
+                    else -> "نتیجه نامشخص؛ شواهد کافی برای اعلام فیلترینگ قطعی وجود ندارد"
+                }
+                val report = buildString {
+                    append("گزارش بررسی دسترسی\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nدامنه: $domain\nIP عمومی (WAN): $publicIp\n\nجمع‌بندی: $verdict\n\nوضعیت مراحل بررسی:\n")
+                    steps.forEach { (name, status) -> append((if (status == "موفق") "✓" else if (status == "ناموفق") "✕" else "—") + "  $name: $status\n") }
+                    append("\nDNS سیستم: ").append(dnsMs?.let { "موفق ($it ms)" } ?: "ناموفق").append("\n")
+                    append("DNS 1.1.1.1: ").append(dnsCf?.let { if (it >= 0) "موفق ($it ms)" else "پاسخ نامعتبر" } ?: "بدون پاسخ").append("\n")
+                    append("DNS 8.8.8.8: ").append(dnsGoogle?.let { if (it >= 0) "موفق ($it ms)" else "پاسخ نامعتبر" } ?: "بدون پاسخ").append("\n")
+                    append("DNS مخابرات 5.200.200.200: ").append(dnsMokhaberat?.let { if (it >= 0) "موفق ($it ms)" else "پاسخ نامعتبر" } ?: "بدون پاسخ").append("\n")
+                    append("DNS زیرساخت 2.189.44.44: ").append(dnsInfrastructure?.let { if (it >= 0) "موفق ($it ms)" else "پاسخ نامعتبر" } ?: "بدون پاسخ").append("\n")
+                    append("TCP/443 مقصد: ").append(tcp?.let { "موفق (${f0(it)} ms)" } ?: "ناموفق").append("\n")
+                    append("TCP کنترلی 1.1.1.1: ").append(control?.let { "موفق (${f0(it)} ms)" } ?: "ناموفق").append("\n")
+                    append("TLS/SNI: ").append(tls?.let { "موفق ($it ms)" } ?: "ناموفق").append("\n")
+                    append("HTTPS: ").append(https.code?.toString() ?: "بدون پاسخ (${https.err ?: "خطا"})").append(" | زمان: ${https.ms} ms\n")
+                    append("\n── اطلاعات CDN و IP ──\nCDN: ${infra.cdn}\n")
+                    append("IPهای قابل مشاهده: ").append(infra.ips.joinToString(", ").ifBlank { "دریافت نشد" }).append("\n")
+                    infra.cname?.let { append("CNAME: $it\n") }
+                    infra.asn?.let { append("ASN: $it\n") }
+                    infra.org?.let { append("مالک شبکه: $it\n") }
+                    infra.country?.let { append("کشور تقریبی IP لبه: $it\n") }
+                    infra.city?.let { append("شهر تقریبی IP لبه: $it\n") }
+                    infra.serverHeader?.let { append("Server: $it\n") }
+                    infra.cfRay?.let { append("CF-Ray: $it\n") }
+                    infra.colo?.let { append("Cloudflare PoP: $it\n") }
+                    if (infra.evidence.isNotEmpty()) { append("شواهد CDN:\n"); infra.evidence.forEach { append("• $it\n") } }
+                    append("\n${infra.geoNote ?: ""}\n")
+                    append("\nموفقیت DNS فقط پاسخ‌گویی DNS را نشان می‌دهد و به‌تنهایی نبود فیلترینگ در TCP، TLS یا HTTP را ثابت نمی‌کند.")
+                    append("\nDNSهای جایگزین از همین اتصال آزمایش شده‌اند و ممکن است دسترسی مستقیم به آن‌ها مسدود باشد.")
+                    append("\nاپراتور ثبت‌شده: ").append(spFilterOperator.selectedItem.toString())
+                }
+                tvFilterResult.text = report
+                val prefs = getSharedPreferences("netq", MODE_PRIVATE)
+                val history = try { JSONArray(prefs.getString("filter_history", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+                val opName = spFilterOperator.selectedItem.toString()
+                val testName = etFilterTestName.text.toString().trim().ifBlank { "$opName - $domain - $stamp" }
+                val item = JSONObject().apply {
+                    put("name", testName); put("time", stamp); put("operator", opName)
+                    put("network", opName); put("domain", domain); put("report", report)
+                }
+                val next = JSONArray().put(item)
+                for (i in 0 until minOf(history.length(), 19)) next.put(history.getJSONObject(i))
+                prefs.edit().putString("filter_history", next.toString())
+                    .putString("filter_result_$opName", report).apply()
+            } catch (e: Exception) {
+                tvFilterResult.text = "خطا در اجرای آزمون: ${e.message ?: e.javaClass.simpleName}"
+            } finally { filterProgress.visibility = View.GONE; btnFilterCheck.isEnabled = true }
+        }
     }
-
 
     private fun refreshDnsServers() {
         val prefs = getSharedPreferences("netq", MODE_PRIVATE)
@@ -539,12 +1692,13 @@ class MainActivity : AppCompatActivity() {
         tvDnsLookupResult.text = "در حال دریافت رکوردهای دامنه $domain از DNS $server ..."
         dnsJob = lifecycleScope.launch {
             try {
+                val publicIp = fetchPublicIp()
                 val recordTypes = DnsLookup.supportedTypes().filter { it != "ANY" }
                 val initialRecords = coroutineScope {
                     recordTypes.map { type -> async(Dispatchers.IO) { type to DnsLookup.query(server, domain, type) } }.map { it.await() }
                 }
                 val recordsText = buildString {
-                    append("رکوردهای دامنه: $domain\nDNS Server: $server:53\n\n")
+                    append("گزارش بررسی DNS\nدامنه: $domain\nIP عمومی (WAN): $publicIp\nDNS Server: $server:53\n\n")
                     initialRecords.forEach { (type, result) ->
                         append("━━ رکورد $type ━━\n")
                         if (result.answers.isEmpty()) {
@@ -585,28 +1739,261 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun compareFilterOperators() {
-        val a = spFilterCompareA.selectedItem.toString()
-        val b = spFilterCompareB.selectedItem.toString()
-        if (a == b) {
-            Toast.makeText(this, "دو اپراتور متفاوت انتخاب کنید", Toast.LENGTH_SHORT).show()
-            return
+
+    private var publicIpCache: String? = null
+    private var publicIpCacheTime = 0L
+    private var publicIpCacheSource: String = ""
+
+    private fun isValidPublicIpLiteral(value: String): Boolean {
+        if (!value.matches(Regex("[0-9a-fA-F:.]{3,45}"))) return false
+        return try {
+            val parsed = InetAddress.getByName(value)
+            parsed !is java.net.Inet4Address || !parsed.isAnyLocalAddress
+        } catch (_: Exception) { false }
+    }
+
+    private suspend fun fetchPublicIp(forceRefresh: Boolean = false): String = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && !publicIpCache.isNullOrBlank() && now - publicIpCacheTime < 60_000L) return@withContext publicIpCache!!
+        if (forceRefresh) {
+            publicIpCache = null
+            publicIpCacheSource = ""
+            publicIpCacheTime = 0L
         }
+
+        // ابتدا سرویس‌های عمومی خارجی؛ timeout کوتاه تا در نبود مسیر بین‌الملل معطل نشویم.
+        val externalProviders = listOf(
+            "https://api.ipify.org" to "سرویس خارجی ipify",
+            "https://checkip.amazonaws.com" to "سرویس خارجی Amazon"
+        )
+        for ((provider, source) in externalProviders) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(provider).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 1600
+                    readTimeout = 1600
+                    requestMethod = "GET"
+                    setRequestProperty("Cache-Control", "no-cache")
+                }
+                val value = conn.inputStream.bufferedReader().use { it.readText() }.trim()
+                if (isValidPublicIpLiteral(value)) {
+                    publicIpCache = value
+                    publicIpCacheSource = source
+                    publicIpCacheTime = System.currentTimeMillis()
+                    return@withContext value
+                }
+            } catch (_: Exception) {
+            } finally { conn?.disconnect() }
+        }
+
+        // جایگزین ایرانی؛ خروجی API متن ساده و فقط شامل IP است و کلید API نمی‌خواهد.
+        var domestic: HttpURLConnection? = null
+        try {
+            domestic = (URL("https://api.ipmyp.ir/").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 2500
+                readTimeout = 2500
+                requestMethod = "GET"
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Accept", "text/plain")
+            }
+            val value = domestic.inputStream.bufferedReader().use { it.readText() }.trim()
+            if (isValidPublicIpLiteral(value)) {
+                publicIpCache = value
+                publicIpCacheSource = "سرویس داخلی IPMYP"
+                publicIpCacheTime = System.currentTimeMillis()
+                return@withContext value
+            }
+        } catch (_: Exception) {
+        } finally { domestic?.disconnect() }
+
+        // IP قدیمی را پس از تغییر شبکه به‌عنوان IP فعلی گزارش نکن.
+        "دریافت نشد"
+    }
+
+    private fun runAndroidConnectivityCheck() {
+        if (androidConnectivityProgress.visibility == View.VISIBLE) return
+        btnAndroidConnectivityCheck.isEnabled = false
+        androidConnectivityProgress.visibility = View.VISIBLE
+        tvAndroidConnectivityResult.text = if (isEnglishUi()) {
+            "Running Android connectivity probes..."
+        } else {
+            "در حال اجرای تست‌های تشخیص اتصال اندروید..."
+        }
+        lifecycleScope.launch {
+            try {
+                val english = isEnglishUi()
+                val probes = listOf(
+                    Triple(
+                        if (english) "Android connectivitycheck (HTTP)" else "تست connectivitycheck اندروید (HTTP)",
+                        "http://connectivitycheck.gstatic.com/generate_204",
+                        english
+                    ),
+                    Triple(
+                        if (english) "Google generate_204 (HTTPS)" else "تست Google generate_204 (HTTPS)",
+                        "https://www.google.com/generate_204",
+                        english
+                    )
+                )
+                val publicIp = fetchPublicIp()
+                val reports = probes.map { (label, endpoint, lang) ->
+                    probeAndroidConnectivity(label, endpoint, lang)
+                }
+                tvAndroidConnectivityResult.text = buildString {
+                    append(if (english) "ANDROID CONNECTIVITY REPORT\n" else "گزارش تست اتصال اندروید\n")
+                    append(if (english) "PUBLIC IP (WAN): " else "IP عمومی (WAN): ").append(publicIp).append("\n")
+                    append(if (english) "TEST RESULTS\n\n" else "نتایج آزمون‌ها\n\n")
+                    append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+                    reports.forEachIndexed { index, report ->
+                        if (index > 0) append("\n--------------------------------\n")
+                        append(report)
+                    }
+                    append(if (english) {
+                        "\n\nNote: HTTP 204 is the expected validation response. HTTP 200 is a successful HTTP response, but it does not match this probe's expected result. DNS time may be affected by the device's DNS cache."
+                    } else {
+                        "\n\nنکته: پاسخ مورد انتظار این تست HTTP 204 است. کد 200 از نظر HTTP موفق است، اما با پاسخ مورد انتظار این Probe یکسان نیست. زمان DNS ممکن است تحت تأثیر Cache سیستم‌عامل باشد."
+                    })
+                }
+            } catch (e: Exception) {
+                tvAndroidConnectivityResult.text = (if (isEnglishUi()) "Test failed: " else "خطا در اجرای تست: ") +
+                    (e.message ?: e.javaClass.simpleName)
+            } finally {
+                androidConnectivityProgress.visibility = View.GONE
+                btnAndroidConnectivityCheck.isEnabled = true
+            }
+        }
+    }
+
+    private suspend fun probeAndroidConnectivity(label: String, endpoint: String, english: Boolean): String =
+        withContext(Dispatchers.IO) {
+            val url = URL(endpoint)
+            val host = url.host
+            val port = if (url.protocol.equals("https", true)) 443 else 80
+            var addresses = emptyList<String>()
+            var dnsMs: Long? = null
+            var dnsError: String? = null
+            try {
+                val started = System.nanoTime()
+                addresses = InetAddress.getAllByName(host).map { it.hostAddress ?: it.hostName }.distinct()
+                dnsMs = (System.nanoTime() - started) / 1_000_000
+            } catch (e: Exception) {
+                dnsError = e.message ?: e.javaClass.simpleName
+            }
+
+            var tcpMs: Long? = null
+            var tcpError: String? = null
+            if (addresses.isNotEmpty()) {
+                try {
+                    val address = InetAddress.getAllByName(host).first()
+                    val started = System.nanoTime()
+                    Socket().use { socket ->
+                        socket.connect(InetSocketAddress(address, port), 5000)
+                    }
+                    tcpMs = (System.nanoTime() - started) / 1_000_000
+                } catch (e: Exception) {
+                    tcpError = e.message ?: e.javaClass.simpleName
+                }
+            }
+
+            var httpCode: Int? = null
+            var responseMs: Long? = null
+            var location: String? = null
+            var contentType: String? = null
+            var httpError: String? = null
+            var connection: HttpURLConnection? = null
+            try {
+                val started = System.nanoTime()
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    instanceFollowRedirects = false
+                    useCaches = false
+                    requestMethod = "GET"
+                    setRequestProperty("Cache-Control", "no-cache")
+                    setRequestProperty("Pragma", "no-cache")
+                    setRequestProperty("User-Agent", "NetQuality-Android-ConnectivityCheck")
+                }
+                httpCode = connection.responseCode
+                responseMs = (System.nanoTime() - started) / 1_000_000
+                location = connection.getHeaderField("Location")
+                contentType = connection.contentType
+            } catch (e: Exception) {
+                httpError = e.message ?: e.javaClass.simpleName
+            } finally {
+                connection?.disconnect()
+            }
+
+            val expected = httpCode == 204
+            val verdict = when {
+                expected -> if (english) "PASS — expected HTTP 204 received" else "موفق — پاسخ مورد انتظار 204 دریافت شد"
+                httpCode == 200 -> if (english) "HTTP succeeded, but 200 is not the expected 204" else "درخواست HTTP موفق است، اما 200 پاسخ مورد انتظار 204 نیست"
+                httpCode != null && httpCode in 300..399 -> if (english) "Redirect detected; captive portal or redirection may be present" else "Redirect شناسایی شد؛ احتمال صفحه ورود یا تغییر مسیر وجود دارد"
+                httpCode != null -> if (english) "Unexpected HTTP status" else "کد HTTP غیرمنتظره"
+                else -> if (english) "No HTTP response" else "پاسخ HTTP دریافت نشد"
+            }
+            buildString {
+                append("┌─ ").append(label).append(" ─┐\n")
+                append(if (english) "Test URL: " else "نشانی آزمون: ").append(endpoint).append("\n")
+                append(if (english) "Host: " else "هاست: ").append(host).append("\n")
+                append(if (english) "Resolved IP: " else "IPهای Resolve شده: ")
+                    .append(addresses.joinToString(", ").ifBlank { if (english) "failed" else "ناموفق" }).append("\n")
+                append(if (english) "DNS time: " else "زمان DNS: ")
+                    .append(dnsMs?.let { "$it ms" } ?: (dnsError ?: if (english) "failed" else "ناموفق")).append("\n")
+                append(if (english) "TCP connect: " else "اتصال TCP: ")
+                    .append(tcpMs?.let { "OK ($it ms)" } ?: (tcpError ?: if (english) "not tested" else "انجام نشد")).append("\n")
+                append(if (english) "HTTP status: " else "کد وضعیت HTTP: ")
+                    .append(httpCode?.toString() ?: (httpError ?: if (english) "no response" else "بدون پاسخ")).append("\n")
+                append(if (english) "Response time: " else "زمان پاسخ: ")
+                    .append(responseMs?.let { "$it ms" } ?: "—").append("\n")
+                if (!location.isNullOrBlank()) append("Location: ").append(location).append("\n")
+                if (!contentType.isNullOrBlank()) append("Content-Type: ").append(contentType).append("\n")
+                append(if (english) "RESULT / INTERPRETATION: " else "ارزیابی: ").append(verdict)
+                append("\n└────────────────────────────")
+            }
+        }
+
+    private fun compareFilterTests() {
         val prefs = getSharedPreferences("netq", MODE_PRIVATE)
-        val ra = prefs.getString("filter_result_$a", null)
-        val rb = prefs.getString("filter_result_$b", null)
-        val report = buildString {
-            append("مقایسه بررسی دسترسی دو اپراتور\n\n")
-            append("اپراتور اول: $a\n")
-            append(ra ?: "برای این اپراتور هنوز تستی ذخیره نشده است.")
-            append("\n\n────────────────────\n\n")
-            append("اپراتور دوم: $b\n")
-            append(rb ?: "برای این اپراتور هنوز تستی ذخیره نشده است.")
-            append("\n\nتوجه: تست‌ها باید روی اتصال واقعی همان اپراتور اجرا شده باشند؛ انتخاب نام اپراتور به‌تنهایی مسیر اینترنت را تغییر نمی‌دهد.")
+        val arr = try { JSONArray(prefs.getString("filter_history", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        if (arr.length() < 2) {
+            AlertDialog.Builder(this).setTitle("مقایسه تست‌ها")
+                .setMessage("برای مقایسه ابتدا حداقل دو تست فیلترینگ اجرا کنید.")
+                .setPositiveButton("متوجه شدم", null).show(); return
         }
-        AlertDialog.Builder(this).setTitle("مقایسه اپراتورها").setMessage(report)
-            .setPositiveButton("اشتراک‌گذاری") { _, _ -> share(report) }
-            .setNegativeButton("بستن", null).show()
+        val labels = Array(arr.length()) { i ->
+            val item = arr.getJSONObject(i)
+            "${item.optString("name").ifBlank { item.optString("operator") }} | ${item.optString("domain")} | ${item.optString("time")}"
+        }
+        val selected = BooleanArray(arr.length())
+        val dialog = AlertDialog.Builder(this).setTitle("انتخاب تست‌ها برای مقایسه")
+            .setMultiChoiceItems(labels, selected) { _, which, checked -> selected[which] = checked }
+            .setPositiveButton("مقایسه", null)
+            .setNeutralButton("تغییر نام") { _, _ ->
+                val chosen = selected.indices.filter { selected[it] }
+                if (chosen.size == 1) renameFilterTest(arr, chosen[0])
+                else Toast.makeText(this, "برای تغییر نام فقط یک تست را انتخاب کنید.", Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("بستن", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val chosen = selected.indices.filter { selected[it] }
+                if (chosen.size < 2) Toast.makeText(this, "حداقل دو تست انتخاب کنید.", Toast.LENGTH_SHORT).show()
+                else { dialog.dismiss(); showSelectedTestsComparison(arr, chosen) }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun renameFilterTest(arr: JSONArray, index: Int) {
+        val item = arr.optJSONObject(index) ?: return
+        val field = EditText(this).apply { setSingleLine(true); setText(item.optString("name")); setSelection(text.length) }
+        AlertDialog.Builder(this).setTitle("تغییر نام تست").setView(field)
+            .setPositiveButton("ذخیره") { _, _ ->
+                val value = field.text.toString().trim()
+                if (value.isNotBlank()) {
+                    item.put("name", value)
+                    getSharedPreferences("netq", MODE_PRIVATE).edit().putString("filter_history", arr.toString()).apply()
+                    Toast.makeText(this, "نام تست ذخیره شد.", Toast.LENGTH_SHORT).show()
+                }
+            }.setNegativeButton("انصراف", null).show()
     }
 
     private fun share(text: String) {
@@ -694,9 +2081,10 @@ class MainActivity : AppCompatActivity() {
 
             try {
                 // ۱) اطلاعات اتصال
+                val publicIp = fetchPublicIp()
                 val ni = withContext(Dispatchers.IO) { readNetInfo() }
                 info = ni
-                val sb = StringBuilder("📶 اتصال\nنوع: ${ni.type}")
+                val sb = StringBuilder("📶 اتصال\nنوع: ${ni.type}\nIP عمومی (WAN): $publicIp")
                 if (ni.ssid.isNotEmpty()) sb.append("\nشبکه: ${ni.ssid}")
                 ni.rssi?.let { sb.append("\nقدرت سیگنال: $it dBm (${rssiLabel(it)})") }
                 ni.freq?.let { sb.append("\nفرکانس: $it MHz، کانال ${channel(it)}") }
@@ -1086,9 +2474,12 @@ class MainActivity : AppCompatActivity() {
                         part.contains(":") -> part.substringBefore(":").trim()
                         else -> part.take(48)
                     }.ifBlank { "جزئیات " + (n + 1) }
+                    // خلاصه وضعیت DNS در ابتدای گزارش، دوباره در بخش جزئیات DNS آمده است؛
+                    // فقط ردیف‌های جزئیات را نگه می‌داریم تا در مقایسه تکراری دیده نشوند.
+                    if (Regex("^[✓✕—]\\s*DNS", RegexOption.IGNORE_CASE).containsMatchIn(line)) return@forEach
                     val key = section + "|" + label
-                    val unique = if (map.containsKey(key)) key + "|" + map.size else key
-                    map[unique] = section to part
+                    // اگر یک شاخص دوباره آمده باشد، مقدار نهایی جایگزین شود؛ ردیف تکراری نساز.
+                    map[key] = section to part
                 }
             }
             return map
@@ -1121,7 +2512,7 @@ class MainActivity : AppCompatActivity() {
             background = rounded(0xFF123B50.toInt(), radius = 18)
         }
         hero.addView(TextView(this).apply {
-            text = "گزارش مقایسه تست‌ها"
+            text = "مقایسه تست‌های فیلترینگ"
             textSize = 17f; setTextColor(0xFFFFFFFF.toInt())
             setTypeface(typeface, Typeface.BOLD)
         })
@@ -1195,43 +2586,52 @@ class MainActivity : AppCompatActivity() {
                     text = row.label; textSize = 13f; setTextColor(0xFF17324D.toInt())
                     setTypeface(typeface, Typeface.BOLD)
                 })
+                val columns = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.TOP
+                }
                 names.forEachIndexed { i, name ->
                     val missing = row.values[i] == "در این تست ثبت نشده"
-                    val valueRow = LinearLayout(this).apply {
+                    val valueCell = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
-                        setPadding(dp(10), dp(7), dp(10), dp(7))
-                        background = rounded(if (missing) 0xFFFFF7E9.toInt() else 0xFFF3F7FA.toInt(), radius = 9)
+                        gravity = android.view.Gravity.CENTER
+                        setPadding(dp(4), dp(7), dp(4), dp(7))
+                        background = rounded(if (missing) 0xFFFFF7E9.toInt() else 0xFFF3F7FA.toInt(), radius = 8)
                     }
-                    valueRow.addView(TextView(this).apply {
-                        text = name; textSize = 10f
+                    valueCell.addView(TextView(this).apply {
+                        text = "#${i + 1}"; textSize = 9f
                         setTextColor(palette[i % palette.size])
                         setTypeface(typeface, Typeface.BOLD)
                     })
-                    valueRow.addView(TextView(this).apply {
-                        text = row.values[i]; textSize = 12f
+                    valueCell.addView(TextView(this).apply {
+                        text = row.values[i]; textSize = 10.5f
+                        gravity = android.view.Gravity.CENTER
                         setTextColor(if (missing) 0xFF9A5B20.toInt() else 0xFF34495E.toInt())
-                        setPadding(0, dp(2), 0, 0)
+                        setPadding(0, dp(3), 0, 0)
                     })
-                    card.addView(valueRow, LinearLayout.LayoutParams(-1, -2).apply {
-                        topMargin = dp(7)
+                    columns.addView(valueCell, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        marginStart = dp(3); marginEnd = dp(3)
                     })
                 }
+                card.addView(columns, LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = dp(7)
+                })
                 body.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
                     bottomMargin = dp(8)
                 })
             }
         }
         val report = buildString {
-            append("مقایسه کامل " + tests.size + " تست\\n")
-            names.forEachIndexed { i, name -> append((i + 1).toString() + ". " + name + "\\n") }
-            append("\\n")
+            append("مقایسه کامل " + tests.size + " تست\n")
+            names.forEachIndexed { i, name -> append((i + 1).toString() + ". " + name + "\n") }
+            append("\n")
             rows.groupBy { it.section }.forEach { (section, group) ->
-                append("【" + section + "】\\n")
+                append("【" + section + "】\n")
                 group.forEach { row ->
-                    append(row.label + "\\n")
-                    names.forEachIndexed { i, name -> append("  " + name + ": " + row.values[i] + "\\n") }
+                    append(row.label + "\n")
+                    names.forEachIndexed { i, name -> append("  " + name + ": " + row.values[i] + "\n") }
                 }
-                append("\\n")
+                append("\n")
             }
         }
         val scroll = ScrollView(this).apply {
@@ -1310,6 +2710,7 @@ class MainActivity : AppCompatActivity() {
         val tcp = rbTcp.isChecked
         val port = etPort.text.toString().trim().toIntOrNull() ?: 443
         btnPlot.text = "توقف"
+        tvPlotPublicIp.text = "🌐  IP عمومی (WAN) — در حال دریافت..."
         plotJob = lifecycleScope.launch {
             try {
                 if (tcp) runTcpPlot(host, port) else runIcmpPlot(host)
@@ -1324,7 +2725,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun runIcmpPlot(host: String) {
-        tvPlotInfo.text = "⏳ در حال پیدا کردن مسیر…"
+        tvPlotInfo.text = "⏳ در حال پیدا کردن مسیر و دریافت IP عمومی…"
+        val publicIp = fetchPublicIp(forceRefresh = true)
+        val ipSource = publicIpCacheSource
+        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp" + if (ipSource.isNotBlank()) "\nمنبع: $ipSource" else ""
         tvTable.text = ""
         graph.data = emptyList()
         graphLarge.data = emptyList()
@@ -1362,7 +2766,7 @@ class MainActivity : AppCompatActivity() {
 
         val note = if (destIdx >= 0) "" else "\n⚠️ مقصد به ICMP جواب نمی‌دهد؛ مسیر تا آخرین هاپ پاسخ‌دهنده نشان داده شده."
         while (true) {
-            render(stats, "مقصد: $host ($ip) | هاپ: $hops$note")
+            render(stats, "مقصد: $host ($ip) | IP عمومی (WAN): $publicIp" + (if (ipSource.isNotBlank()) " | منبع: $ipSource" else "") + " | هاپ: $hops$note")
             val t0 = System.currentTimeMillis()
             val res = coroutineScope {
                 (1..hops).map { t -> async(Dispatchers.IO) { Net.probeTtl(ip, t, base) } }
@@ -1375,6 +2779,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun runTcpPlot(host: String, port: Int) {
+        val publicIp = fetchPublicIp(forceRefresh = true)
+        val ipSource = publicIpCacheSource
+        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp" + if (ipSource.isNotBlank()) "\nمنبع: $ipSource" else ""
         tvTable.text = ""
         graph.data = emptyList()
         graphLarge.data = emptyList()
@@ -1385,7 +2792,7 @@ class MainActivity : AppCompatActivity() {
         while (true) {
             val rtt = withContext(Dispatchers.IO) { Net.tcpOnce(host, port, 2000) }
             s.add(rtt, null)
-            render(listOf(s), "TCP Ping به $host پورت $port")
+            render(listOf(s), "TCP Ping به $host پورت $port | IP عمومی (WAN): $publicIp" + (if (ipSource.isNotBlank()) " | منبع: $ipSource" else ""))
             delay(refreshIntervalMs())
         }
     }
@@ -1409,10 +2816,12 @@ class MainActivity : AppCompatActivity() {
         val table = rows.joinToString("\n")
         val sent = stats.lastOrNull()?.sent ?: 0
         tvTable.typeface = Typeface.MONOSPACE
-        tvTable.textSize = 9f
+        tvTable.textDirection = View.TEXT_DIRECTION_LTR
+        tvTable.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        tvTable.textSize = 10.5f
         tvTable.setLineSpacing(0f, 0.92f)
         tvTable.text = table
-        tvPlotInfo.text = "$header | نمونه: $sent | Loss هر ردیف در ستون Loss %"
+        tvPlotInfo.text = "$header\nتعداد نمونه‌های ثبت‌شده: $sent  •  ستون Loss، درصد عدم پاسخ همان هاپ را نشان می‌دهد."
         val selected = stats.last()
         val latestPing = selected.hist.lastOrNull()?.takeIf { it >= 0 }
         val validJitter = selected.jitterHist.filter { it >= 0 }
@@ -1431,7 +2840,54 @@ class MainActivity : AppCompatActivity() {
         graphLarge.data = selected.hist.toList()
         graphJitter.data = selected.jitterHist.toList()
         graphLoss.data = selected.lossHist.toList()
-        lastPlotReport = header + "\n" + table + "\nPing: ${f0(selected.avg)} ms | Jitter لحظه‌ای: ${f0(selected.jitterHist.lastOrNull() ?: 0.0)} ms | Packet Loss: ${f1(selected.loss)}%"
+        lastPlotReport = buildPlotShareReport(header, stats, avgJitter)
+    }
+
+    private fun buildPlotShareReport(header: String, stats: List<HopStat>, avgJitter: Double): String = buildString {
+        val en = isEnglishUi()
+        val destination = stats.lastOrNull()
+        append(if (en) "NETQUALITY • TRACEROUTE REPORT\n" else "NETQUALITY • گزارش مسیر‌یابی شبکه\n")
+        append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+        append(header.replace("مقصد:", if (en) "Destination:" else "مقصد:"))
+        append("\n")
+        append(if (en) "HOP OVERVIEW" else "نمای کلی مسیر (ستون‌بندی ثابت)")
+        append("\n")
+        append("\u2066" + String.format(Locale.US, "%-3s %-16s %7s %8s %8s", "Hop", "IP / Host", "Loss%", "Avg ms", "Last ms") + "\u2069\n")
+        append("\u2066" + "─".repeat(49) + "\u2069\n")
+        stats.forEachIndexed { index, hop ->
+            val ipText = (hop.ip ?: if (en) "No reply" else "بدون پاسخ").take(16)
+            val avgText = if (hop.recv == 0) "—" else f0(hop.avg)
+            val lastText = if (hop.recv == 0) "—" else f0(hop.last)
+            append("\u2066" + String.format(Locale.US, "%-3d %-16s %7s %8s %8s", index + 1, ipText, f1(hop.loss), avgText, lastText) + "\u2069\n")
+        }
+        append("\n")
+        append(if (en) "HOP DETAILS" else "جزئیات کامل هر هاپ")
+        append("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+        stats.forEachIndexed { index, hop ->
+            append(if (en) "HOP %02d".format(Locale.US, index + 1) else "هاپ %02d".format(Locale.US, index + 1))
+            append("\n")
+            append((if (en) "IP: " else "آدرس IP: ") + (hop.ip ?: if (en) "No response" else "بدون پاسخ"))
+            append("\n")
+            append((if (en) "Packet Loss: " else "Packet Loss: ") + f1(hop.loss) + "%")
+            append("\n")
+            append((if (en) "Average RTT: " else "میانگین RTT: ") + (if (hop.recv == 0) "—" else f0(hop.avg) + " ms"))
+            append("\n")
+            append((if (en) "Last RTT: " else "آخرین RTT: ") + (if (hop.recv == 0) "—" else f0(hop.last) + " ms"))
+            if (index != stats.lastIndex) append("\n────────────────────────────\n")
+            else append("\n")
+        }
+        append("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+        append(if (en) "END-TO-END SUMMARY" else "خلاصه وضعیت مقصد (End-to-End)")
+        append("\n")
+        append((if (en) "Average RTT: " else "میانگین RTT مقصد: ") + (destination?.takeIf { it.recv > 0 }?.let { f0(it.avg) + " ms" } ?: "—"))
+        append("\n")
+        append((if (en) "Average Jitter: " else "Jitter میانگین مقصد: ") + f0(avgJitter) + " ms")
+        append("\n")
+        append((if (en) "Packet Loss: " else "Packet Loss مقصد: ") + (destination?.let { f1(it.loss) } ?: "0.0") + "%")
+        append("\n")
+        append(if (en) "Note: Loss is calculated separately for each hop. Intermediate routers may limit ICMP replies; loss at one hop alone does not prove end-to-end packet loss." else "نکته: Loss برای هر هاپ جداگانه محاسبه می‌شود. بعضی روترهای میانی پاسخ ICMP را محدود می‌کنند؛ بنابراین Loss یک هاپ به‌تنهایی به معنی افت بسته در کل مسیر نیست.")
+        append("\n")
+        append(if (en) "WAN public IP is included in the report header." else "IP عمومی (WAN) در سربرگ گزارش درج شده است.")
     }
 
     private fun spark(h: List<Double>): String {
