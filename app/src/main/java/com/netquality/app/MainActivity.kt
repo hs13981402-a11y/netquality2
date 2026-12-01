@@ -1801,7 +1801,8 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
         } finally { domestic?.disconnect() }
 
-        publicIpCache ?: "دریافت نشد"
+        // IP قدیمی را پس از تغییر شبکه به‌عنوان IP فعلی گزارش نکن.
+        "دریافت نشد"
     }
 
     private fun runAndroidConnectivityCheck() {
