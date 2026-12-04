@@ -125,6 +125,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvFilterResult: TextView
     private lateinit var filterProgress: ProgressBar
     private lateinit var btnAndroidConnectivityCheck: Button
+    private lateinit var btnGoogleSuiteCheck: Button
+    private lateinit var googleSuiteProgress: ProgressBar
+    private lateinit var tvGoogleSuiteResult: TextView
+    private var lastGoogleSuiteReport: String = ""
     private lateinit var androidConnectivityProgress: ProgressBar
     private lateinit var tvAndroidConnectivityResult: TextView
     private lateinit var btnFilterCheck: Button
@@ -248,6 +252,9 @@ class MainActivity : AppCompatActivity() {
         tvFilterResult = findViewById(R.id.tvFilterResult)
         filterProgress = findViewById(R.id.filterProgress)
         btnAndroidConnectivityCheck = findViewById(R.id.btnAndroidConnectivityCheck)
+        btnGoogleSuiteCheck = findViewById(R.id.btnGoogleSuiteCheck)
+        googleSuiteProgress = findViewById(R.id.googleSuiteProgress)
+        tvGoogleSuiteResult = findViewById(R.id.tvGoogleSuiteResult)
         androidConnectivityProgress = findViewById(R.id.androidConnectivityProgress)
         tvAndroidConnectivityResult = findViewById(R.id.tvAndroidConnectivityResult)
         btnFilterCheck = findViewById(R.id.btnFilterCheck)
@@ -352,6 +359,8 @@ class MainActivity : AppCompatActivity() {
         }
         btnFilterCheck.setOnClickListener { checkFilterAccess() }
         btnAndroidConnectivityCheck.setOnClickListener { runAndroidConnectivityCheck() }
+        btnGoogleSuiteCheck.setOnClickListener { runGoogleServicesSuite() }
+        findViewById<Button>(R.id.btnShareGoogleSuite).setOnClickListener { if (lastGoogleSuiteReport.isNotBlank()) share(lastGoogleSuiteReport) }
         findViewById<Button>(R.id.tabChart).setOnClickListener { showPanel(3) }
 
         btnStart.setOnClickListener { runTest() }
@@ -528,6 +537,10 @@ class MainActivity : AppCompatActivity() {
                 "بررسی اختصاصی اتصال اندروید (Captive Portal)" to "Android connectivity check (Captive Portal)",
                 "این آزمون دو نشانی رایج بررسی اینترنت اندروید را کنترل می‌کند؛ پاسخ مورد انتظار هر دو 204 است." to "Checks two common Android connectivity endpoints; the expected response is HTTP 204.",
                 "شروع تست اتصال اندروید" to "Run Android connectivity check",
+                "آزمون جامع سرویس‌های گوگل" to "Google services full suite",
+                "بررسی DNS، TCP، TLS/SNI با و بدون SNI و HTTPS برای سرویس‌های اصلی گوگل." to "Checks DNS, TCP, TLS/SNI with and without SNI, and HTTPS for major Google services.",
+                "شروع آزمون جامع گوگل" to "Run Google services suite",
+                "ارسال گزارش آزمون گوگل" to "Share Google suite report",
                 "نتیجه تست اندروید پس از اجرا اینجا نمایش داده می‌شود." to "Android connectivity results will appear here.",
                 "نام‌گذاری و مقایسه تست‌ها" to "Name and compare tests",
                 "انتخاب و مقایسه تست‌ها" to "Select and compare tests",
@@ -1410,6 +1423,93 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 tvFilterResult.text = "خطا در اجرای آزمون: ${e.message ?: e.javaClass.simpleName}"
             } finally { filterProgress.visibility = View.GONE; btnFilterCheck.isEnabled = true }
+        }
+    }
+
+
+    private data class GoogleServiceProbe(val service: String, val host: String, val path: String = "/")
+
+    /** One-tap Google ecosystem reachability + explicit TLS SNI diagnostics. */
+    private fun runGoogleServicesSuite() {
+        if (!btnGoogleSuiteCheck.isEnabled) return
+        val probes = listOf(
+            GoogleServiceProbe("Android Captive Portal", "connectivitycheck.gstatic.com", "/generate_204"),
+            GoogleServiceProbe("Google Captive Portal", "www.google.com", "/generate_204"),
+            GoogleServiceProbe("Google Play", "play.google.com"),
+            GoogleServiceProbe("Google Play API", "android.clients.google.com"),
+            GoogleServiceProbe("Google Meet", "meet.google.com"),
+            GoogleServiceProbe("Google Meet API", "meetings.googleapis.com"),
+            GoogleServiceProbe("Gmail", "mail.google.com"),
+            GoogleServiceProbe("Gmail API", "gmail.googleapis.com"),
+            GoogleServiceProbe("Google Drive", "drive.google.com"),
+            GoogleServiceProbe("Drive API", "www.googleapis.com", "/drive/v3/about"),
+            GoogleServiceProbe("Google Maps", "maps.google.com"),
+            GoogleServiceProbe("Google Accounts", "accounts.google.com"),
+            GoogleServiceProbe("Google OAuth", "oauth2.googleapis.com"),
+            GoogleServiceProbe("YouTube", "www.youtube.com"),
+            GoogleServiceProbe("YouTube API", "youtubei.googleapis.com"),
+            GoogleServiceProbe("Google Static/Content", "www.gstatic.com")
+        )
+        btnGoogleSuiteCheck.isEnabled = false
+        googleSuiteProgress.visibility = View.VISIBLE
+        tvGoogleSuiteResult.text = "در حال اجرای آزمون جامع سرویس‌های گوگل…\nتعداد مقصدها: ${probes.size}\nبرای هر دامنه DNS، TCP/443، TLS با SNI، TLS بدون SNI و HTTPS بررسی می‌شود."
+        lifecycleScope.launch {
+            val rows = ArrayList<String>()
+            var sniFailures = 0
+            var httpsFailures = 0
+            try {
+                val wan = fetchPublicIp()
+                for ((index, p) in probes.withIndex()) {
+                    val dns = withContext(Dispatchers.IO) {
+                        try { val t = System.nanoTime(); InetAddress.getAllByName(p.host); (System.nanoTime() - t) / 1_000_000 }
+                        catch (_: Exception) { null }
+                    }
+                    val tcp = withContext(Dispatchers.IO) { Net.tcpOnce(p.host, 443, 4500) }
+                    val sni = withContext(Dispatchers.IO) { Net.tlsOnce(p.host, 5000) }
+                    val noSni = withContext(Dispatchers.IO) { Net.tlsOnceNoSni(p.host, 5000) }
+                    val http = withContext(Dispatchers.IO) { Net.httpCheck("https://${p.host}${p.path}", false) }
+                    if (sni == null) sniFailures++
+                    if (http.code == null) httpsFailures++
+                    val httpLabel = when {
+                        http.code == null -> "بدون پاسخ (${http.err ?: "خطا"})"
+                        http.code == 204 -> "204 (No Content)"
+                        http.code in 200..399 -> "${http.code} (پاسخ موفق/Redirect)"
+                        else -> http.code.toString()
+                    }
+                    val overall = when {
+                        sni != null && http.code != null && http.code in 200..399 -> "قابل دسترس"
+                        tcp != null && sni == null -> "احتمال اختلال TLS/SNI"
+                        dns == null -> "اختلال یا عدم پاسخ DNS"
+                        tcp == null -> "عدم برقراری TCP/443"
+                        else -> "نیازمند بررسی"
+                    }
+                    rows.add(buildString {
+                        append("${p.service} — ${p.host}\n")
+                        append("  DNS: ${dns?.let { "موفق (${it}ms)" } ?: "ناموفق"}")
+                        append(" | TCP/443: ${tcp?.let { "موفق (${it}ms)" } ?: "ناموفق"}\n")
+                        append("  TLS با SNI: ${sni?.let { "موفق، ${it}ms" } ?: "ناموفق"}")
+                        append(" | TLS بدون SNI: ${noSni?.let { "موفق، ${it}ms" } ?: "ناموفق"}\n")
+                        append("  HTTPS: ${httpLabel} | زمان: ${http.ms}ms\n")
+                        append("  نتیجه: ${overall}")
+                    })
+                    tvGoogleSuiteResult.text = "آزمون جامع گوگل: ${index + 1}/${probes.size} مقصد\n\n" + rows.joinToString("\n\n")
+                }
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+                lastGoogleSuiteReport = buildString {
+                    append("گزارش آزمون جامع سرویس‌های گوگل\nزمان: ${stamp}\nWAN IP: ${wan}\nمنبع IP: ${publicIpSourceLabel()}\n")
+                    append("تعداد مقصد: ${probes.size}\nTLS/SNI ناموفق: ${sniFailures}\nHTTPS بدون پاسخ: ${httpsFailures}\n")
+                    append("روش: DNS سیستم + TCP/443 + TLS با SNI + TLS بدون SNI + HTTPS GET\n")
+                    append("توجه: TLS بدون SNI ممکن است طبق سیاست سرور شکست بخورد؛ شکست آن به‌تنهایی نشانه فیلترینگ نیست. پاسخ HTTP غیر 2xx/3xx نیز لزوماً به معنی مسدودسازی نیست. این آزمون تماس واقعی Meet یا پخش واقعی YouTube را شبیه‌سازی نمی‌کند.\n\n")
+                    append(rows.joinToString("\n\n"))
+                }
+                tvGoogleSuiteResult.text = lastGoogleSuiteReport
+                findViewById<Button>(R.id.btnShareGoogleSuite).isEnabled = true
+            } catch (e: Exception) {
+                tvGoogleSuiteResult.text = "خطا در آزمون جامع گوگل: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                googleSuiteProgress.visibility = View.GONE
+                btnGoogleSuiteCheck.isEnabled = true
+            }
         }
     }
 
