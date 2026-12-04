@@ -889,36 +889,68 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:orientation="horizontal">
-                        <EditText
-                            android:id="@+id/etIperfBitrate"
+                        <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:layout_marginEnd="6dp"
-                            android:hint="پهنای باند کل (Mbps)"
-                            android:singleLine="true"
-                            android:inputType="numberDecimal"
-                            android:layoutDirection="ltr"
-                            android:textDirection="ltr"
-                            android:text="10"
-                            android:background="@drawable/input_card"
-                            android:padding="12dp"
-                            android:textColor="#172B43" />
-                        <EditText
-                            android:id="@+id/etIperfDuration"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:layout_marginEnd="6dp">
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="match_parent"
+                                android:gravity="center"
+                                android:paddingHorizontal="9dp"
+                                android:text="Mbps"
+                                android:textStyle="bold"
+                                android:textColor="#087F8C"
+                                android:background="@drawable/report_card" />
+                            <EditText
+                                android:id="@+id/etIperfBitrate"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:hint="پهنای باند کل"
+                                android:singleLine="true"
+                                android:inputType="numberDecimal"
+                                android:layoutDirection="ltr"
+                                android:textDirection="ltr"
+                                android:text="10"
+                                android:background="@drawable/input_card"
+                                android:padding="12dp"
+                                android:textColor="#172B43" />
+                        </LinearLayout>
+                        <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:layout_marginStart="6dp"
-                            android:hint="مدت (۵ تا ۶۰ ثانیه)"
-                            android:singleLine="true"
-                            android:inputType="number"
-                            android:layoutDirection="ltr"
-                            android:textDirection="ltr"
-                            android:text="10"
-                            android:background="@drawable/input_card"
-                            android:padding="12dp"
-                            android:textColor="#172B43" />
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:layout_marginStart="6dp">
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="match_parent"
+                                android:gravity="center"
+                                android:paddingHorizontal="9dp"
+                                android:text="ثانیه"
+                                android:textStyle="bold"
+                                android:textColor="#087F8C"
+                                android:background="@drawable/report_card" />
+                            <EditText
+                                android:id="@+id/etIperfDuration"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:hint="مدت آزمون"
+                                android:singleLine="true"
+                                android:inputType="number"
+                                android:layoutDirection="ltr"
+                                android:textDirection="ltr"
+                                android:text="10"
+                                android:background="@drawable/input_card"
+                                android:padding="12dp"
+                                android:textColor="#172B43" />
+                        </LinearLayout>
                     </LinearLayout>
                     <TextView
                         android:layout_width="match_parent"
@@ -1124,15 +1156,15 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="نتایج TCP و UDP، هر دو جهت Upload و Download، در یک گزارش گردآوری می‌شوند. آزمون‌های اجرا‌نشده نیز مشخص می‌مانند."
+                        android:text="خلاصه تصویری و گزارش متنی خوانا از نتایج واقعی TCP و UDP؛ آزمون‌های اجرا‌نشده از نتایج اندازه‌گیری‌شده جدا نمایش داده می‌شوند."
                         android:textColor="#607080"
                         android:textSize="12sp" />
                     <Button
-                        android:id="@+id/btnSharePacketReport"
+                        android:id="@+id/btnSharePacketImage"
                         android:layout_width="match_parent"
                         android:layout_height="52dp"
                         android:layout_marginTop="10dp"
-                        android:text="اشتراک‌گذاری گزارش PDF"
+                        android:text="اشتراک‌گذاری تصویر گزارش"
                         android:textColor="#FFFFFF"
                         android:backgroundTint="#087F8C" />
                     <Button
@@ -1140,7 +1172,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
                         android:layout_marginTop="6dp"
-                        android:text="ارسال خلاصه متنی"
+                        android:text="اشتراک‌گذاری گزارش متنی"
                         android:textColor="#087F8C"
                         android:backgroundTint="#E6F4F4" />
                 </LinearLayout>
@@ -1152,6 +1184,18 @@
                     android:textColor="#607080"
                     android:textSize="12sp"
                     android:padding="10dp" />
+                <TextView
+                    android:id="@+id/tvPacketReportSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:padding="16dp"
+                    android:background="@drawable/report_card"
+                    android:text="پس از اجرای آزمون‌ها، خلاصه وضعیت و شاخص‌های اصلی در این قسمت نمایش داده می‌شود."
+                    android:textColor="#243B53"
+                    android:textSize="14sp"
+                    android:lineSpacingExtra="5dp"
+                    android:textIsSelectable="true" />
             </LinearLayout>
         </ScrollView>
         <!-- ───────── پنل تنظیمات ───────── -->

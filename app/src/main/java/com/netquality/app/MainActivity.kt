@@ -25,7 +25,6 @@ import android.widget.LinearLayout
 import android.widget.ArrayAdapter
 import android.widget.ScrollView
 import android.graphics.Typeface
-import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
@@ -149,6 +148,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvUploadLossResult: TextView
     private lateinit var tvTcpUploadResult: TextView
     private lateinit var tvTcpDownloadResult: TextView
+    private lateinit var tvPacketReportSummary: TextView
     private var lastTcpUploadReport: String? = null
     private var lastTcpDownloadReport: String? = null
     private var lastUdpUploadReport: String? = null
@@ -264,6 +264,7 @@ class MainActivity : AppCompatActivity() {
         tvUploadLossResult = findViewById(R.id.tvUploadLossResult)
         tvTcpUploadResult = findViewById(R.id.tvTcpUploadResult)
         tvTcpDownloadResult = findViewById(R.id.tvTcpDownloadResult)
+        tvPacketReportSummary = findViewById(R.id.tvPacketReportSummary)
         etIperfHost = findViewById(R.id.etIperfHost)
         etIperfPort = findViewById(R.id.etIperfPort)
         etIperfBitrate = findViewById(R.id.etIperfBitrate)
@@ -331,8 +332,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnUploadLoss).setOnClickListener { runUploadUdpLoss() }
         findViewById<Button>(R.id.btnTcpUpload).setOnClickListener { runTcpDirectionTest(reverse = false) }
         findViewById<Button>(R.id.btnTcpDownload).setOnClickListener { runTcpDirectionTest(reverse = true) }
-        findViewById<Button>(R.id.btnSharePacketReport).setOnClickListener { sharePacketReportPdf() }
-        findViewById<Button>(R.id.btnSharePacketText).setOnClickListener { share(buildPacketReportText()) }
+        findViewById<Button>(R.id.btnSharePacketImage).setOnClickListener { sharePacketReportImage() }
+        findViewById<Button>(R.id.btnSharePacketText).setOnClickListener { sharePacketReportText() }
         btnDnsLookup.setOnClickListener { runDnsLookup() }
         findViewById<Button>(R.id.btnAddDnsServer).setOnClickListener { addDnsServer() }
         refreshDnsServers()
@@ -367,6 +368,7 @@ class MainActivity : AppCompatActivity() {
         applyUiLanguage()
         applyAppearanceColors()
         applyReportPresentation()
+        updatePacketReportDashboard()
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED
@@ -672,7 +674,7 @@ class MainActivity : AppCompatActivity() {
         val text = Color.parseColor(if (dark) "#E7EEF7" else "#263B53")
         val reportIds = intArrayOf(
             R.id.tvStatus, R.id.tvLog, R.id.tvFilterResult, R.id.tvDnsLookupResult,
-            R.id.tvUdpLossResult, R.id.tvUploadLossResult, R.id.tvAndroidConnectivityResult,
+            R.id.tvUdpLossResult, R.id.tvUploadLossResult, R.id.tvPacketReportSummary, R.id.tvAndroidConnectivityResult,
             R.id.tvTable, R.id.tvPlotInfo, R.id.tvPlotPublicIp
         )
         reportIds.forEach { id ->
@@ -1271,10 +1273,12 @@ class MainActivity : AppCompatActivity() {
                 val report = formatIperfTcpReport(publicIp, result)
                 if (reverse) lastTcpDownloadReport = report else lastTcpUploadReport = report
                 resultView.text = report
+                updatePacketReportDashboard()
             } catch (e: Exception) {
                 val errorReport = "⚠ آزمون $direction تکمیل نشد\n${e.message ?: "خطای نامشخص"}\n\nاین وضعیت به‌معنای Retr یا Packet Loss نیست."
                 if (reverse) lastTcpDownloadReport = errorReport else lastTcpUploadReport = errorReport
                 resultView.text = errorReport
+                updatePacketReportDashboard()
             } finally { button.isEnabled = true }
         }
     }
@@ -1321,70 +1325,164 @@ class MainActivity : AppCompatActivity() {
             append(if (en) "Loss and jitter are based on iperf3 receiver statistics; connection errors are not counted as packet loss." else "روش محاسبه: آمار سمت گیرنده iperf3؛ خطای اتصال یا نبود آمار سرور به‌عنوان Packet Loss ثبت نمی‌شود.")
         }
 
+    private fun hasPacketReport(): Boolean =
+        lastTcpUploadReport != null || lastTcpDownloadReport != null ||
+            lastUdpUploadReport != null || lastUdpDownloadReport != null
+
+    private fun packetReportSections(): List<Pair<String, String?>> = listOf(
+        (if (isEnglishUi()) "TCP Upload" else "TCP آپلود") to lastTcpUploadReport,
+        (if (isEnglishUi()) "TCP Download (Reverse)" else "TCP دانلود (Reverse)") to lastTcpDownloadReport,
+        (if (isEnglishUi()) "UDP Upload" else "UDP آپلود") to lastUdpUploadReport,
+        (if (isEnglishUi()) "UDP Download (Reverse)" else "UDP دانلود (Reverse)") to lastUdpDownloadReport
+    )
+
     private fun buildPacketReportText(): String {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         val en = isEnglishUi()
         return buildString {
-            append(if (en) "NETQUALITY | TCP + UDP CONNECTION QUALITY REPORT\nDate: $stamp\n\n" else "NETQUALITY | گزارش جامع کیفیت TCP و UDP\nزمان: $stamp\n\n")
-            append("━━━━━━━━━━ TCP ━━━━━━━━━━\n")
-            append(lastTcpUploadReport ?: if (en) "TCP Upload: Not run" else "TCP Upload: اجرا نشده است")
-            append("\n\n")
-            append(lastTcpDownloadReport ?: if (en) "TCP Reverse Download: Not run" else "TCP Reverse Download: اجرا نشده است")
-            append("\n\n━━━━━━━━━━ UDP ━━━━━━━━━━\n")
-            append(lastUdpUploadReport ?: if (en) "UDP Upload: Not run" else "UDP Upload: اجرا نشده است")
-            append("\n\n")
-            append(lastUdpDownloadReport ?: if (en) "UDP Reverse Download: Not run" else "UDP Reverse Download: اجرا نشده است")
+            append(if (en) "NETQUALITY | NETWORK QUALITY REPORT\n" else "NETQUALITY | گزارش کیفیت شبکه\n")
+            append((if (en) "Date: " else "زمان: ") + stamp + "\n")
+            append(if (en) "Scope: TCP + UDP • Upload + Download\n" else "دامنه: TCP و UDP • آپلود و دانلود\n")
+            append("========================================\n\n")
+            packetReportSections().forEach { (name, report) ->
+                append("【$name】\n")
+                append(report ?: if (en) "Not tested" else "اجرا نشده است")
+                append("\n\n")
+            }
+            append(if (en) "Note: TCP Retransmissions are not UDP packet loss. Connection failures or missing receiver statistics are not measured packet loss.\n"
+                else "نکته: TCP Retransmission با Packet Loss در UDP متفاوت است. خطای اتصال یا نبود آمار سمت گیرنده، Packet Loss اندازه‌گیری‌شده نیست.\n")
         }
     }
 
-    private fun sharePacketReportPdf() {
-        if (lastTcpUploadReport == null && lastTcpDownloadReport == null && lastUdpUploadReport == null && lastUdpDownloadReport == null) {
-            Toast.makeText(this, "ابتدا حداقل یک آزمون اجرا کنید.", Toast.LENGTH_SHORT).show(); return
+    private fun sharePacketReportText() {
+        if (!hasPacketReport()) {
+            Toast.makeText(this, if (isEnglishUi()) "Run at least one test first." else "ابتدا حداقل یک آزمون اجرا کنید.", Toast.LENGTH_SHORT).show()
+            return
         }
-        val pdf = PdfDocument()
+        share(buildPacketReportText())
+    }
+
+    private fun updatePacketReportDashboard() {
+        val en = isEnglishUi()
+        val sections = packetReportSections()
+        val completed = sections.count { it.second != null }
+        val out = StringBuilder()
+        out.append(if (en) "LIVE TEST OVERVIEW\n" else "نمای کلی نتایج آزمون\n")
+        out.append(if (en) "$completed of 4 tests have results\n\n" else "$completed آزمون از ۴ آزمون دارای نتیجه هستند\n\n")
+        sections.forEach { (name, report) ->
+            out.append(if (report == null) "○ " else if (report.startsWith("⚠") || report.contains("تکمیل نشد")) "⚠ " else "● ")
+            out.append(name).append("  |  ")
+            if (report == null) out.append(if (en) "Not run" else "اجرا نشده")
+            else {
+                val metrics = report.lineSequence().filter { line ->
+                    val lower = line.lowercase(Locale.ROOT)
+                    lower.contains("packet loss") || lower.contains("jitter") ||
+                        lower.contains("throughput") || lower.contains("tcp retr") ||
+                        lower.contains("بازفرستادگی") || lower.contains("بسته‌های ازدست‌رفته")
+                }.take(3).toList()
+                out.append(if (metrics.isNotEmpty()) metrics.joinToString("  •  ") { it.trim() }
+                    else if (report.startsWith("⚠") || report.contains("تکمیل نشد"))
+                        if (en) "Incomplete — no valid measurement" else "آزمون تکمیل نشده؛ اندازه‌گیری معتبر نداریم"
+                    else if (en) "Completed" else "تکمیل شده")
+            }
+            out.append('\n')
+        }
+        out.append("\n")
+        out.append(if (en) "TCP Retr is a sender-side retransmission counter, not UDP Packet Loss."
+            else "راهنما: Retr شمارنده بازفرستادگی TCP در سمت فرستنده است و با Packet Loss در UDP یکی نیست.")
+        tvPacketReportSummary.text = out.toString()
+    }
+
+    private fun sharePacketReportImage() {
+        if (!hasPacketReport()) {
+            Toast.makeText(this, if (isEnglishUi()) "Run at least one test first." else "ابتدا حداقل یک آزمون اجرا کنید.", Toast.LENGTH_SHORT).show()
+            return
+        }
         try {
-            val text = buildPacketReportText()
-            val lines = text.lines()
-            val width = 595
-            val height = 842
-            val margin = 42f
-            val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(31, 48, 68); textSize = 11f }
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(8, 127, 140); textSize = 19f
-                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            val dark = isDarkTheme()
+            val density = resources.displayMetrics.density
+            fun dp(v: Int) = (v * density).toInt()
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(28), dp(28), dp(28), dp(28))
+                setBackgroundColor(Color.parseColor(if (dark) "#101C2D" else "#F2F6FA"))
+                layoutDirection = View.LAYOUT_DIRECTION_LOCALE
             }
-            var index = 0
-            var pageNo = 1
-            while (index < lines.size) {
-                val page = pdf.startPage(PdfDocument.PageInfo.Builder(width, height, pageNo).create())
-                val canvas = page.canvas
-                canvas.drawColor(Color.WHITE)
-                canvas.drawText("NETQUALITY", margin, 42f, titlePaint)
-                canvas.drawText("TCP + UDP | CONNECTION QUALITY REPORT", margin, 61f, bodyPaint)
-                var y = 88f
-                while (index < lines.size && y < height - 48f) {
-                    val line = lines[index]
-                    val layout = android.text.StaticLayout.Builder.obtain(line, 0, line.length, bodyPaint, width - (margin * 2).toInt())
-                        .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
-                    canvas.save(); canvas.translate(margin, y); layout.draw(canvas); canvas.restore()
-                    y += maxOf(16f, layout.height.toFloat() + 5f)
-                    index++
+            fun addText(value: String, size: Float, color: String, bold: Boolean = false, bottom: Int = 8) {
+                root.addView(TextView(this).apply {
+                    text = value; textSize = size
+                    setTextColor(Color.parseColor(color))
+                    if (bold) setTypeface(typeface, Typeface.BOLD)
+                    setPadding(0, 0, 0, dp(bottom))
+                    setLineSpacing(dp(4).toFloat(), 1.02f)
+                    textDirection = View.TEXT_DIRECTION_LOCALE
+                })
+            }
+            addText("NETQUALITY", 28f, if (dark) "#66D9D0" else "#087F8C", true, 3)
+            addText(if (isEnglishUi()) "TCP + UDP | NETWORK QUALITY REPORT" else "گزارش کیفیت ارتباط شبکه | TCP + UDP",
+                15f, if (dark) "#DCE8F4" else "#263B53", true, 8)
+            addText(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()),
+                12f, if (dark) "#AFC1D5" else "#607080", false, 14)
+            val summary = TextView(this).apply {
+                text = tvPacketReportSummary.text
+                textSize = 14f
+                setTextColor(Color.parseColor(if (dark) "#E7EEF7" else "#263B53"))
+                setPadding(dp(18), dp(16), dp(18), dp(16))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.parseColor(if (dark) "#1B2B41" else "#FFFFFF"))
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(1), Color.parseColor(if (dark) "#344A63" else "#DCE5EE"))
                 }
-                canvas.drawText("NetQuality • $pageNo", margin, height - 22f, bodyPaint)
-                pdf.finishPage(page); pageNo++
+                setLineSpacing(dp(5).toFloat(), 1.03f)
             }
-            val file = File(cacheDir, "NetQuality-Connection-Report.pdf")
-            FileOutputStream(file).use { pdf.writeTo(it) }
+            root.addView(summary, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+            packetReportSections().forEach { (name, report) ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(18), dp(14), dp(18), dp(14))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(Color.parseColor(if (dark) "#1B2B41" else "#FFFFFF"))
+                        cornerRadius = dp(16).toFloat()
+                        setStroke(dp(1), Color.parseColor(if (dark) "#344A63" else "#DCE5EE"))
+                    }
+                }
+                card.addView(TextView(this).apply {
+                    text = name; textSize = 15f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(Color.parseColor(if (dark) "#66D9D0" else "#087F8C"))
+                })
+                card.addView(TextView(this).apply {
+                    text = report ?: if (isEnglishUi()) "Not tested" else "این آزمون اجرا نشده است."
+                    textSize = 12.5f
+                    setTextColor(Color.parseColor(if (dark) "#E7EEF7" else "#34465C"))
+                    setPadding(0, dp(8), 0, 0)
+                    setLineSpacing(dp(4).toFloat(), 1.02f)
+                    textDirection = View.TEXT_DIRECTION_LOCALE
+                })
+                root.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            }
+            addText(if (isEnglishUi()) "TCP Retransmissions ≠ UDP Packet Loss" else "TCP Retransmission با UDP Packet Loss متفاوت است.",
+                11f, if (dark) "#AFC1D5" else "#607080", false, 2)
+            val width = 1080
+            root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            root.layout(0, 0, width, root.measuredHeight)
+            val bitmap = android.graphics.Bitmap.createBitmap(width, root.measuredHeight.coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
+            root.draw(android.graphics.Canvas(bitmap))
+            val file = File(cacheDir, "NetQuality-PacketLoss-Report.png")
+            FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
             val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/pdf"; putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "NetQuality TCP + UDP Report")
+                type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, if (isEnglishUi()) "NetQuality network quality report" else "گزارش کیفیت شبکه NetQuality")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(intent, "ارسال گزارش PDF"))
+            startActivity(Intent.createChooser(intent, if (isEnglishUi()) "Share report image" else "ارسال تصویر گزارش"))
         } catch (e: Exception) {
-            Toast.makeText(this, "ساخت یا اشتراک گزارش ناموفق بود: ${e.message}", Toast.LENGTH_LONG).show()
-        } finally { pdf.close() }
+            Toast.makeText(this, (if (isEnglishUi()) "Could not create report image: " else "ساخت تصویر گزارش ناموفق بود: ") +
+                (e.message ?: ""), Toast.LENGTH_LONG).show()
+        }
     }
 
     private suspend fun runIperfUdpWithFallback(
@@ -1467,6 +1565,7 @@ class MainActivity : AppCompatActivity() {
                 )
                 if (reverse) lastUdpDownloadReport = report else lastUdpUploadReport = report
                 resultView.text = report
+                updatePacketReportDashboard()
             } catch (e: Exception) {
                 val errorReport = buildString {
                     append("⚠ آزمون UDP قابل تکمیل نبود\n")
