@@ -1105,6 +1105,8 @@ class MainActivity : AppCompatActivity() {
         append(if (en) "NETQUALITY • TCP QUALITY REPORT\n" else "NETQUALITY • گزارش کیفیت TCP\n")
         append((if (en) "Direction: " else "جهت: ") + (if (result.reverse) if (en) "Download (Reverse)\n" else "دانلود (Reverse)\n" else if (en) "Upload\n" else "آپلود\n"))
         append((if (en) "Public IP: " else "IP عمومی: ") + publicIp + "\n")
+        append((if (en) "IP source: " else "منبع IP: ") + publicIpSourceLabel() + "\n")
+        append((if (en) "IP source: " else "منبع IP: ") + publicIpSourceLabel() + "\n")
         append((if (en) "Server: " else "سرور: ") + "${result.host}:${result.port}\n")
         append("Throughput: ${"%.2f".format(Locale.US, result.throughputMbps)} Mbps\n")
         append("TCP Retr: ${result.retransmits?.toString() ?: if (en) "Unavailable" else "در دسترس نیست"}")
@@ -1364,7 +1366,7 @@ class MainActivity : AppCompatActivity() {
                     else -> "نتیجه نامشخص؛ شواهد کافی برای اعلام فیلترینگ قطعی وجود ندارد"
                 }
                 val report = buildString {
-                    append("گزارش بررسی دسترسی\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nدامنه: $domain\nIP عمومی (WAN): $publicIp\n\nجمع‌بندی: $verdict\n\nوضعیت مراحل بررسی:\n")
+                    append("گزارش بررسی دسترسی\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nدامنه: $domain\nIP عمومی (WAN): $publicIp\nمنبع IP: ${publicIpSourceLabel()}\n\nجمع‌بندی: $verdict\n\nوضعیت مراحل بررسی:\n")
                     steps.forEach { (name, status) -> append((if (status == "موفق") "✓" else if (status == "ناموفق") "✕" else "—") + "  $name: $status\n") }
                     append("\nDNS سیستم: ").append(dnsMs?.let { "موفق ($it ms)" } ?: "ناموفق").append("\n")
                     append("DNS 1.1.1.1: ").append(dnsCf?.let { if (it >= 0) "موفق ($it ms)" else "پاسخ نامعتبر" } ?: "بدون پاسخ").append("\n")
@@ -1517,7 +1519,7 @@ class MainActivity : AppCompatActivity() {
                     recordTypes.map { type -> async(Dispatchers.IO) { type to DnsLookup.query(server, domain, type) } }.map { it.await() }
                 }
                 val recordsText = buildString {
-                    append("گزارش بررسی DNS\nدامنه: $domain\nIP عمومی (WAN): $publicIp\nDNS Server: $server:53\n\n")
+                    append("گزارش بررسی DNS\nدامنه: $domain\nIP عمومی (WAN): $publicIp\nمنبع IP: ${publicIpSourceLabel()}\nDNS Server: $server:53\n\n")
                     initialRecords.forEach { (type, result) ->
                         append("━━ رکورد $type ━━\n")
                         if (result.answers.isEmpty()) {
@@ -1576,11 +1578,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun fetchPublicIp(): String = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        if (!publicIpCache.isNullOrBlank() && now - publicIpCacheTime < 30_000L) {
-            publicIpSource = publicIpCacheSource
-            return@withContext publicIpCache!!
-        }
+        // Refresh on every test; never report a cached WAN address after a network change.
         val providers = listOf(
             "https://api.ipify.org" to "ipify (خارجی)",
             "https://checkip.amazonaws.com" to "Amazon CheckIP (خارجی)",
@@ -1662,6 +1660,7 @@ class MainActivity : AppCompatActivity() {
                 tvAndroidConnectivityResult.text = buildString {
                     append(if (english) "ANDROID CONNECTIVITY REPORT\n" else "گزارش تست اتصال اندروید\n")
                     append(if (english) "PUBLIC IP (WAN): " else "IP عمومی (WAN): ").append(publicIp).append("\n")
+                append(if (english) "IP source: " else "منبع IP: ").append(publicIpSourceLabel()).append("\n")
                     append(if (english) "TEST RESULTS\n\n" else "نتایج آزمون‌ها\n\n")
                     append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
                     reports.forEachIndexed { index, report ->
@@ -1905,7 +1904,7 @@ class MainActivity : AppCompatActivity() {
                 val publicIp = fetchPublicIp()
                 val ni = withContext(Dispatchers.IO) { readNetInfo() }
                 info = ni
-                val sb = StringBuilder("📶 اتصال\nنوع: ${ni.type}\nIP عمومی (WAN): $publicIp")
+                val sb = StringBuilder("📶 اتصال\nنوع: ${ni.type}\nIP عمومی (WAN): $publicIp\nمنبع IP: ${publicIpSourceLabel()}")
                 if (ni.ssid.isNotEmpty()) sb.append("\nشبکه: ${ni.ssid}")
                 ni.rssi?.let { sb.append("\nقدرت سیگنال: $it dBm (${rssiLabel(it)})") }
                 ni.freq?.let { sb.append("\nفرکانس: $it MHz، کانال ${channel(it)}") }
@@ -2539,7 +2538,7 @@ class MainActivity : AppCompatActivity() {
     private suspend fun runIcmpPlot(host: String) {
         tvPlotInfo.text = "⏳ در حال پیدا کردن مسیر و دریافت IP عمومی…"
         val publicIp = fetchPublicIp()
-        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp"
+        tvPlotPublicIp.text = "🌐  IP عمومی (WAN)\n$publicIp\n${publicIpSourceLabel()}"
         tvTable.text = ""
         graph.data = emptyList()
         graphLarge.data = emptyList()
@@ -2577,7 +2576,7 @@ class MainActivity : AppCompatActivity() {
 
         val note = if (destIdx >= 0) "" else "\n⚠️ مقصد به ICMP جواب نمی‌دهد؛ مسیر تا آخرین هاپ پاسخ‌دهنده نشان داده شده."
         while (true) {
-            render(stats, "مقصد: $host ($ip) | IP عمومی (WAN): $publicIp | هاپ: $hops$note")
+            render(stats, "مقصد: $host ($ip) | IP عمومی (WAN): $publicIp | منبع: ${publicIpSourceLabel()} | هاپ: $hops$note")
             val t0 = System.currentTimeMillis()
             val res = coroutineScope {
                 (1..hops).map { t -> async(Dispatchers.IO) { Net.probeTtl(ip, t, base) } }
@@ -2602,7 +2601,7 @@ class MainActivity : AppCompatActivity() {
         while (true) {
             val rtt = withContext(Dispatchers.IO) { Net.tcpOnce(host, port, 2000) }
             s.add(rtt, null)
-            render(listOf(s), "TCP Ping به $host پورت $port | IP عمومی (WAN): $publicIp")
+            render(listOf(s), "TCP Ping به $host پورت $port | IP عمومی (WAN): $publicIp | منبع: ${publicIpSourceLabel()}")
             delay(refreshIntervalMs())
         }
     }
