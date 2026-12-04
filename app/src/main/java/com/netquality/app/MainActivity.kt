@@ -124,13 +124,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbSpeedTest: CheckBox
     private lateinit var tvFilterResult: TextView
     private lateinit var filterProgress: ProgressBar
-    private lateinit var btnAndroidConnectivityCheck: Button
     private lateinit var btnGoogleSuiteCheck: Button
     private lateinit var googleSuiteProgress: ProgressBar
     private lateinit var tvGoogleSuiteResult: TextView
     private var lastGoogleSuiteReport: String = ""
-    private lateinit var androidConnectivityProgress: ProgressBar
-    private lateinit var tvAndroidConnectivityResult: TextView
     private lateinit var btnFilterCheck: Button
     private lateinit var panelDns: View
     private lateinit var panelPacketLoss: View
@@ -251,12 +248,9 @@ class MainActivity : AppCompatActivity() {
         cbSpeedTest = findViewById(R.id.cbSpeedTest)
         tvFilterResult = findViewById(R.id.tvFilterResult)
         filterProgress = findViewById(R.id.filterProgress)
-        btnAndroidConnectivityCheck = findViewById(R.id.btnAndroidConnectivityCheck)
         btnGoogleSuiteCheck = findViewById(R.id.btnGoogleSuiteCheck)
         googleSuiteProgress = findViewById(R.id.googleSuiteProgress)
         tvGoogleSuiteResult = findViewById(R.id.tvGoogleSuiteResult)
-        androidConnectivityProgress = findViewById(R.id.androidConnectivityProgress)
-        tvAndroidConnectivityResult = findViewById(R.id.tvAndroidConnectivityResult)
         btnFilterCheck = findViewById(R.id.btnFilterCheck)
         panelDns = findViewById(R.id.panelDns)
         panelPacketLoss = findViewById(R.id.panelPacketLoss)
@@ -358,7 +352,6 @@ class MainActivity : AppCompatActivity() {
             share("گزارش بررسی دسترسی\nزمان: $stamp\n\n${tvFilterResult.text}")
         }
         btnFilterCheck.setOnClickListener { checkFilterAccess() }
-        btnAndroidConnectivityCheck.setOnClickListener { runAndroidConnectivityCheck() }
         btnGoogleSuiteCheck.setOnClickListener { runGoogleServicesSuite() }
         findViewById<Button>(R.id.btnShareGoogleSuite).setOnClickListener { if (lastGoogleSuiteReport.isNotBlank()) share(lastGoogleSuiteReport) }
         findViewById<Button>(R.id.tabChart).setOnClickListener { showPanel(3) }
@@ -534,9 +527,6 @@ class MainActivity : AppCompatActivity() {
                 "یا دامنه دلخواه مثل example.com" to "Or enter a domain, e.g. example.com",
                 "اپراتوری که همین حالا به اینترنت آن متصل هستید" to "Current internet provider",
                 "شروع بررسی دسترسی" to "Start access check",
-                "بررسی اختصاصی اتصال اندروید (Captive Portal)" to "Android connectivity check (Captive Portal)",
-                "این آزمون دو نشانی رایج بررسی اینترنت اندروید را کنترل می‌کند؛ پاسخ مورد انتظار هر دو 204 است." to "Checks two common Android connectivity endpoints; the expected response is HTTP 204.",
-                "شروع تست اتصال اندروید" to "Run Android connectivity check",
                 "آزمون جامع سرویس‌های گوگل" to "Google services full suite",
                 "بررسی DNS، TCP، TLS/SNI با و بدون SNI و HTTPS برای سرویس‌های اصلی گوگل." to "Checks DNS, TCP, TLS/SNI with and without SNI, and HTTPS for major Google services.",
                 "شروع آزمون جامع گوگل" to "Run Google services suite",
@@ -1430,8 +1420,15 @@ class MainActivity : AppCompatActivity() {
     private data class GoogleServiceProbe(val service: String, val host: String, val path: String = "/")
 
     /** One-tap Google ecosystem reachability + explicit TLS SNI diagnostics. */
+    private data class GoogleProbeResult(
+        val service: String, val host: String, val dnsMs: Long?, val tcpMs: Long?,
+        val sniMs: Long?, val noSniMs: Long?, val httpCode: Int?, val httpMs: Long?,
+        val verdict: String, val detail: String
+    )
+
     private fun runGoogleServicesSuite() {
         if (!btnGoogleSuiteCheck.isEnabled) return
+        val english = isEnglishUi()
         val probes = listOf(
             GoogleServiceProbe("Android Captive Portal", "connectivitycheck.gstatic.com", "/generate_204"),
             GoogleServiceProbe("Google Captive Portal", "www.google.com", "/generate_204"),
@@ -1451,66 +1448,131 @@ class MainActivity : AppCompatActivity() {
             GoogleServiceProbe("Google Static/Content", "www.gstatic.com")
         )
         btnGoogleSuiteCheck.isEnabled = false
+        findViewById<Button>(R.id.btnShareGoogleSuite).isEnabled = false
         googleSuiteProgress.visibility = View.VISIBLE
-        tvGoogleSuiteResult.text = "در حال اجرای آزمون جامع سرویس‌های گوگل…\nتعداد مقصدها: ${probes.size}\nبرای هر دامنه DNS، TCP/443، TLS با SNI، TLS بدون SNI و HTTPS بررسی می‌شود."
+        tvGoogleSuiteResult.text = if (english)
+            "Preparing Google services diagnostics…\n\${probes.size} destinations • DNS / TCP 443 / TLS-SNI / HTTPS"
+        else
+            "در حال آماده‌سازی آزمون جامع گوگل…\n\${probes.size} مقصد • DNS / TCP 443 / TLS-SNI / HTTPS"
+
         lifecycleScope.launch {
-            val rows = ArrayList<String>()
-            var sniFailures = 0
-            var httpsFailures = 0
+            val results = ArrayList<GoogleProbeResult>()
             try {
                 val wan = fetchPublicIp()
                 for ((index, p) in probes.withIndex()) {
                     val dns = withContext(Dispatchers.IO) {
-                        try { val t = System.nanoTime(); InetAddress.getAllByName(p.host); (System.nanoTime() - t) / 1_000_000 }
-                        catch (_: Exception) { null }
+                        try {
+                            val started = System.nanoTime()
+                            InetAddress.getAllByName(p.host)
+                            (System.nanoTime() - started) / 1_000_000
+                        } catch (_: Exception) { null }
                     }
                     val tcp = withContext(Dispatchers.IO) { Net.tcpOnce(p.host, 443, 4500) }
                     val sni = withContext(Dispatchers.IO) { Net.tlsOnce(p.host, 5000) }
                     val noSni = withContext(Dispatchers.IO) { Net.tlsOnceNoSni(p.host, 5000) }
-                    val http = withContext(Dispatchers.IO) { Net.httpCheck("https://${p.host}${p.path}", false) }
-                    if (sni == null) sniFailures++
-                    if (http.code == null) httpsFailures++
-                    val httpLabel = when {
-                        http.code == null -> "بدون پاسخ (${http.err ?: "خطا"})"
-                        http.code == 204 -> "204 (No Content)"
-                        http.code in 200..399 -> "${http.code} (پاسخ موفق/Redirect)"
-                        else -> http.code.toString()
+                    val http = withContext(Dispatchers.IO) {
+                        Net.httpCheck("https://\${p.host}\${p.path}", false)
                     }
-                    val overall = when {
-                        sni != null && http.code != null && http.code in 200..399 -> "قابل دسترس"
-                        tcp != null && sni == null -> "احتمال اختلال TLS/SNI"
-                        dns == null -> "اختلال یا عدم پاسخ DNS"
-                        tcp == null -> "عدم برقراری TCP/443"
-                        else -> "نیازمند بررسی"
+                    val verdict = when {
+                        http.code != null -> if (english) "Reachable" else "قابل دسترس"
+                        sni != null -> if (english) "HTTPS response issue" else "اختلال در پاسخ HTTPS"
+                        tcp != null -> if (english) "TLS / SNI needs review" else "نیازمند بررسی TLS / SNI"
+                        dns == null -> if (english) "DNS resolution failed" else "عدم پاسخ DNS"
+                        else -> if (english) "TCP/443 connection failed" else "عدم برقراری TCP/443"
                     }
-                    rows.add(buildString {
-                        append("${p.service} — ${p.host}\n")
-                        append("  DNS: ${dns?.let { "موفق (${it}ms)" } ?: "ناموفق"}")
-                        append(" | TCP/443: ${tcp?.let { "موفق (${it}ms)" } ?: "ناموفق"}\n")
-                        append("  TLS با SNI: ${sni?.let { "موفق، ${it}ms" } ?: "ناموفق"}")
-                        append(" | TLS بدون SNI: ${noSni?.let { "موفق، ${it}ms" } ?: "ناموفق"}\n")
-                        append("  HTTPS: ${httpLabel} | زمان: ${http.ms}ms\n")
-                        append("  نتیجه: ${overall}")
-                    })
-                    tvGoogleSuiteResult.text = "آزمون جامع گوگل: ${index + 1}/${probes.size} مقصد\n\n" + rows.joinToString("\n\n")
+                    val detail = when {
+                        http.code != null && http.code in 400..499 ->
+                            if (english) "Server responded; HTTP status may require authentication or a valid API request."
+                            else "سرور پاسخ داده؛ کد HTTP ممکن است به احراز هویت یا درخواست معتبر API نیاز داشته باشد."
+                        http.code != null -> if (english) "HTTPS server response received." else "پاسخ سرور HTTPS دریافت شد."
+                        sni == null && tcp != null -> if (english) "TCP is open but TLS handshake did not complete." else "TCP برقرار است اما TLS Handshake کامل نشده است."
+                        else -> if (english) "Check the failed layer before concluding that filtering is present." else "پیش از نتیجه‌گیری درباره فیلترینگ، لایه ناموفق بررسی شود."
+                    }
+                    results.add(GoogleProbeResult(
+                        p.service, p.host, dns, tcp, sni, noSni, http.code, http.ms, verdict, detail
+                    ))
+                    tvGoogleSuiteResult.text = styleGoogleSuiteReport(
+                        buildGoogleSuiteReport(results, probes.size, wan, english, index + 1, false)
+                    )
                 }
                 val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-                lastGoogleSuiteReport = buildString {
-                    append("گزارش آزمون جامع سرویس‌های گوگل\nزمان: ${stamp}\nWAN IP: ${wan}\nمنبع IP: ${publicIpSourceLabel()}\n")
-                    append("تعداد مقصد: ${probes.size}\nTLS/SNI ناموفق: ${sniFailures}\nHTTPS بدون پاسخ: ${httpsFailures}\n")
-                    append("روش: DNS سیستم + TCP/443 + TLS با SNI + TLS بدون SNI + HTTPS GET\n")
-                    append("توجه: TLS بدون SNI ممکن است طبق سیاست سرور شکست بخورد؛ شکست آن به‌تنهایی نشانه فیلترینگ نیست. پاسخ HTTP غیر 2xx/3xx نیز لزوماً به معنی مسدودسازی نیست. این آزمون تماس واقعی Meet یا پخش واقعی YouTube را شبیه‌سازی نمی‌کند.\n\n")
-                    append(rows.joinToString("\n\n"))
-                }
-                tvGoogleSuiteResult.text = lastGoogleSuiteReport
+                lastGoogleSuiteReport = buildGoogleSuiteReport(
+                    results, probes.size, wan, english, probes.size, true, stamp
+                )
+                tvGoogleSuiteResult.text = styleGoogleSuiteReport(lastGoogleSuiteReport)
                 findViewById<Button>(R.id.btnShareGoogleSuite).isEnabled = true
             } catch (e: Exception) {
-                tvGoogleSuiteResult.text = "خطا در آزمون جامع گوگل: ${e.message ?: e.javaClass.simpleName}"
+                tvGoogleSuiteResult.text = (if (english) "Google suite failed: " else "خطا در آزمون جامع گوگل: ") +
+                    (e.message ?: e.javaClass.simpleName)
             } finally {
                 googleSuiteProgress.visibility = View.GONE
                 btnGoogleSuiteCheck.isEnabled = true
             }
         }
+    }
+
+    private fun buildGoogleSuiteReport(
+        results: List<GoogleProbeResult>, total: Int, wan: String, english: Boolean,
+        completed: Int, finalReport: Boolean, timestamp: String = ""
+    ): String {
+        val reachable = results.count { it.httpCode != null }
+        val review = completed - reachable
+        return buildString {
+            append(if (english) "GOOGLE SERVICES • NETWORK DIAGNOSTICS" else "گزارش جامع سرویس‌های گوگل")
+            append("\n")
+            if (finalReport) append(if (english) "Time: $timestamp\n" else "زمان آزمون: $timestamp\n")
+            append(if (english) "WAN IP: $wan\n" else "IP عمومی (WAN): $wan\n")
+            append(if (english) "IP source: \${publicIpSourceLabel()}\n" else "منبع IP: \${publicIpSourceLabel()}\n")
+            append(if (english) "Progress: $completed / $total destinations\n" else "پیشرفت: $completed از $total مقصد\n")
+            append(if (english) "Reachable: $reachable   •   Needs review: $review\n" else "قابل دسترس: $reachable   •   نیازمند بررسی: $review\n")
+            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+            append(if (english) "SERVICE RESULTS\n" else "نتایج سرویس‌ها\n")
+            append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+            results.forEachIndexed { index, r ->
+                append(String.format(Locale.US, "%02d", index + 1)).append("  ").append(r.service).append("\n")
+                append("    ").append(r.host).append("\n")
+                append("    DNS ").append(r.dnsMs?.let { "\$it ms" } ?: "—")
+                    .append("  |  TCP ").append(r.tcpMs?.let { "\$it ms" } ?: "—").append("\n")
+                append("    TLS/SNI ").append(r.sniMs?.let { "\$it ms" } ?: if (english) "Failed" else "ناموفق")
+                    .append("  |  No-SNI ").append(r.noSniMs?.let { "\$it ms" } ?: if (english) "Failed" else "ناموفق").append("\n")
+                append("    HTTPS ").append(r.httpCode?.let { "HTTP \$it" } ?: if (english) "No response" else "بدون پاسخ")
+                    .append("  |  ").append(if (english) "Response" else "زمان پاسخ")
+                    .append(" ").append(r.httpMs?.let { "\$it ms" } ?: "—").append("\n")
+                append("    ").append(if (english) "STATUS: " else "وضعیت: ").append(r.verdict).append("\n")
+                append("    ").append(r.detail).append("\n")
+                if (index != results.lastIndex) append("    ──────────────────────────────\n")
+            }
+            append("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+            append(if (english) "HOW TO READ THIS REPORT\n" else "راهنمای تفسیر\n")
+            append(if (english)
+                "• DNS: name resolution. TCP: connection to port 443. TLS/SNI: encrypted handshake with the hostname. HTTPS: application-layer response.\n• No-SNI failure alone is not evidence of filtering; many virtual hosts require SNI. HTTP 4xx still proves that the server responded.\n• HTTP 204 is expected only for the two captive-portal endpoints. Meet call quality and actual YouTube playback are not measured."
+                else
+                "• DNS: تبدیل نام دامنه به IP؛ TCP: برقراری اتصال به پورت 443؛ TLS/SNI: آغاز ارتباط رمزنگاری‌شده با نام دامنه؛ HTTPS: دریافت پاسخ لایه کاربرد.\n• شکست No-SNI به‌تنهایی نشانه فیلترینگ نیست؛ بسیاری از سرورها به SNI نیاز دارند. پاسخ HTTP از نوع 4xx نیز یعنی سرور در دسترس بوده و پاسخ داده است.\n• پاسخ 204 فقط برای دو مقصد Captive Portal انتظار می‌رود. کیفیت تماس واقعی Meet یا پخش واقعی YouTube در این آزمون سنجیده نمی‌شود.")
+        }
+    }
+
+    private fun styleGoogleSuiteReport(value: CharSequence): CharSequence {
+        val styled = SpannableStringBuilder(value)
+        var offset = 0
+        value.toString().split("\n").forEachIndexed { index, line ->
+            val end = offset + line.length
+            if (end <= styled.length && line.isNotBlank()) {
+                if (index == 0 || line == "نتایج سرویس‌ها" || line == "SERVICE RESULTS" ||
+                    line == "راهنمای تفسیر" || line == "HOW TO READ THIS REPORT") {
+                    styled.setSpan(StyleSpan(Typeface.BOLD), offset, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    styled.setSpan(ForegroundColorSpan(Color.parseColor(if (isDarkTheme()) "#55D6C2" else "#087F8C")), offset, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                if (line.contains("وضعیت: قابل دسترس") || line.contains("STATUS: Reachable")) {
+                    styled.setSpan(ForegroundColorSpan(Color.parseColor("#168653")), offset, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    styled.setSpan(StyleSpan(Typeface.BOLD), offset, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                } else if (line.contains("نیازمند بررسی") || line.contains("Needs review") ||
+                    line.contains("ناموفق") || line.contains("Failed") || line.contains("No response")) {
+                    styled.setSpan(ForegroundColorSpan(Color.parseColor("#C07820")), offset, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            offset = end + 1
+        }
+        return styled
     }
 
     private fun refreshDnsServers() {
@@ -1728,148 +1790,6 @@ class MainActivity : AppCompatActivity() {
         }
         spGameTitle.setSelection(0)
     }
-
-    private fun runAndroidConnectivityCheck() {
-        if (androidConnectivityProgress.visibility == View.VISIBLE) return
-        btnAndroidConnectivityCheck.isEnabled = false
-        androidConnectivityProgress.visibility = View.VISIBLE
-        tvAndroidConnectivityResult.text = if (isEnglishUi()) {
-            "Running Android connectivity probes..."
-        } else {
-            "در حال اجرای تست‌های تشخیص اتصال اندروید..."
-        }
-        lifecycleScope.launch {
-            try {
-                val english = isEnglishUi()
-                val probes = listOf(
-                    Triple(
-                        if (english) "Android connectivitycheck (HTTP)" else "تست connectivitycheck اندروید (HTTP)",
-                        "http://connectivitycheck.gstatic.com/generate_204",
-                        english
-                    ),
-                    Triple(
-                        if (english) "Google generate_204 (HTTPS)" else "تست Google generate_204 (HTTPS)",
-                        "https://www.google.com/generate_204",
-                        english
-                    )
-                )
-                val publicIp = fetchPublicIp()
-                val reports = probes.map { (label, endpoint, lang) ->
-                    probeAndroidConnectivity(label, endpoint, lang)
-                }
-                tvAndroidConnectivityResult.text = buildString {
-                    append(if (english) "ANDROID CONNECTIVITY REPORT\n" else "گزارش تست اتصال اندروید\n")
-                    append(if (english) "PUBLIC IP (WAN): " else "IP عمومی (WAN): ").append(publicIp).append("\n")
-                append(if (english) "IP source: " else "منبع IP: ").append(publicIpSourceLabel()).append("\n")
-                    append(if (english) "TEST RESULTS\n\n" else "نتایج آزمون‌ها\n\n")
-                    append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
-                    reports.forEachIndexed { index, report ->
-                        if (index > 0) append("\n--------------------------------\n")
-                        append(report)
-                    }
-                    append(if (english) {
-                        "\n\nNote: HTTP 204 is the expected validation response. HTTP 200 is a successful HTTP response, but it does not match this probe's expected result. DNS time may be affected by the device's DNS cache."
-                    } else {
-                        "\n\nنکته: پاسخ مورد انتظار این تست HTTP 204 است. کد 200 از نظر HTTP موفق است، اما با پاسخ مورد انتظار این Probe یکسان نیست. زمان DNS ممکن است تحت تأثیر Cache سیستم‌عامل باشد."
-                    })
-                }
-            } catch (e: Exception) {
-                tvAndroidConnectivityResult.text = (if (isEnglishUi()) "Test failed: " else "خطا در اجرای تست: ") +
-                    (e.message ?: e.javaClass.simpleName)
-            } finally {
-                androidConnectivityProgress.visibility = View.GONE
-                btnAndroidConnectivityCheck.isEnabled = true
-            }
-        }
-    }
-
-    private suspend fun probeAndroidConnectivity(label: String, endpoint: String, english: Boolean): String =
-        withContext(Dispatchers.IO) {
-            val url = URL(endpoint)
-            val host = url.host
-            val port = if (url.protocol.equals("https", true)) 443 else 80
-            var addresses = emptyList<String>()
-            var dnsMs: Long? = null
-            var dnsError: String? = null
-            try {
-                val started = System.nanoTime()
-                addresses = InetAddress.getAllByName(host).map { it.hostAddress ?: it.hostName }.distinct()
-                dnsMs = (System.nanoTime() - started) / 1_000_000
-            } catch (e: Exception) {
-                dnsError = e.message ?: e.javaClass.simpleName
-            }
-
-            var tcpMs: Long? = null
-            var tcpError: String? = null
-            if (addresses.isNotEmpty()) {
-                try {
-                    val address = InetAddress.getAllByName(host).first()
-                    val started = System.nanoTime()
-                    Socket().use { socket ->
-                        socket.connect(InetSocketAddress(address, port), 5000)
-                    }
-                    tcpMs = (System.nanoTime() - started) / 1_000_000
-                } catch (e: Exception) {
-                    tcpError = e.message ?: e.javaClass.simpleName
-                }
-            }
-
-            var httpCode: Int? = null
-            var responseMs: Long? = null
-            var location: String? = null
-            var contentType: String? = null
-            var httpError: String? = null
-            var connection: HttpURLConnection? = null
-            try {
-                val started = System.nanoTime()
-                connection = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6000
-                    readTimeout = 6000
-                    instanceFollowRedirects = false
-                    useCaches = false
-                    requestMethod = "GET"
-                    setRequestProperty("Cache-Control", "no-cache")
-                    setRequestProperty("Pragma", "no-cache")
-                    setRequestProperty("User-Agent", "NetQuality-Android-ConnectivityCheck")
-                }
-                httpCode = connection.responseCode
-                responseMs = (System.nanoTime() - started) / 1_000_000
-                location = connection.getHeaderField("Location")
-                contentType = connection.contentType
-            } catch (e: Exception) {
-                httpError = e.message ?: e.javaClass.simpleName
-            } finally {
-                connection?.disconnect()
-            }
-
-            val expected = httpCode == 204
-            val verdict = when {
-                expected -> if (english) "PASS — expected HTTP 204 received" else "موفق — پاسخ مورد انتظار 204 دریافت شد"
-                httpCode == 200 -> if (english) "HTTP succeeded, but 200 is not the expected 204" else "درخواست HTTP موفق است، اما 200 پاسخ مورد انتظار 204 نیست"
-                httpCode != null && httpCode in 300..399 -> if (english) "Redirect detected; captive portal or redirection may be present" else "Redirect شناسایی شد؛ احتمال صفحه ورود یا تغییر مسیر وجود دارد"
-                httpCode != null -> if (english) "Unexpected HTTP status" else "کد HTTP غیرمنتظره"
-                else -> if (english) "No HTTP response" else "پاسخ HTTP دریافت نشد"
-            }
-            buildString {
-                append("┌─ ").append(label).append(" ─┐\n")
-                append(if (english) "Test URL: " else "نشانی آزمون: ").append(endpoint).append("\n")
-                append(if (english) "Host: " else "هاست: ").append(host).append("\n")
-                append(if (english) "Resolved IP: " else "IPهای Resolve شده: ")
-                    .append(addresses.joinToString(", ").ifBlank { if (english) "failed" else "ناموفق" }).append("\n")
-                append(if (english) "DNS time: " else "زمان DNS: ")
-                    .append(dnsMs?.let { "$it ms" } ?: (dnsError ?: if (english) "failed" else "ناموفق")).append("\n")
-                append(if (english) "TCP connect: " else "اتصال TCP: ")
-                    .append(tcpMs?.let { "OK ($it ms)" } ?: (tcpError ?: if (english) "not tested" else "انجام نشد")).append("\n")
-                append(if (english) "HTTP status: " else "کد وضعیت HTTP: ")
-                    .append(httpCode?.toString() ?: (httpError ?: if (english) "no response" else "بدون پاسخ")).append("\n")
-                append(if (english) "Response time: " else "زمان پاسخ: ")
-                    .append(responseMs?.let { "$it ms" } ?: "—").append("\n")
-                if (!location.isNullOrBlank()) append("Location: ").append(location).append("\n")
-                if (!contentType.isNullOrBlank()) append("Content-Type: ").append(contentType).append("\n")
-                append(if (english) "RESULT / INTERPRETATION: " else "ارزیابی: ").append(verdict)
-                append("\n└────────────────────────────")
-            }
-        }
 
     private fun compareFilterTests() {
         val prefs = getSharedPreferences("netq", MODE_PRIVATE)
