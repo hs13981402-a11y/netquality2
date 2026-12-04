@@ -1451,9 +1451,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnShareGoogleSuite).isEnabled = false
         googleSuiteProgress.visibility = View.VISIBLE
         tvGoogleSuiteResult.text = if (english)
-            "Preparing Google services diagnostics…\n\${probes.size} destinations • DNS / TCP 443 / TLS-SNI / HTTPS"
+            "Preparing Google services diagnostics…\n${probes.size} destinations • DNS / TCP 443 / TLS-SNI / HTTPS"
         else
-            "در حال آماده‌سازی آزمون جامع گوگل…\n\${probes.size} مقصد • DNS / TCP 443 / TLS-SNI / HTTPS"
+            "در حال آماده‌سازی آزمون جامع گوگل…\n${probes.size} مقصد • DNS / TCP 443 / TLS-SNI / HTTPS"
 
         lifecycleScope.launch {
             val results = ArrayList<GoogleProbeResult>()
@@ -1471,7 +1471,7 @@ class MainActivity : AppCompatActivity() {
                     val sni = withContext(Dispatchers.IO) { Net.tlsOnce(p.host, 5000) }
                     val noSni = withContext(Dispatchers.IO) { Net.tlsOnceNoSni(p.host, 5000) }
                     val http = withContext(Dispatchers.IO) {
-                        Net.httpCheck("https://\${p.host}\${p.path}", false)
+                        Net.httpCheck("https://${p.host}${p.path}", false)
                     }
                     val verdict = when {
                         http.code != null -> if (english) "Reachable" else "قابل دسترس"
@@ -1522,7 +1522,7 @@ class MainActivity : AppCompatActivity() {
             append("\n")
             if (finalReport) append(if (english) "Time: $timestamp\n" else "زمان آزمون: $timestamp\n")
             append(if (english) "WAN IP: $wan\n" else "IP عمومی (WAN): $wan\n")
-            append(if (english) "IP source: \${publicIpSourceLabel()}\n" else "منبع IP: \${publicIpSourceLabel()}\n")
+            append(if (english) "IP source: ${publicIpSourceLabel()}\n" else "منبع IP: ${publicIpSourceLabel()}\n")
             append(if (english) "Progress: $completed / $total destinations\n" else "پیشرفت: $completed از $total مقصد\n")
             append(if (english) "Reachable: $reachable   •   Needs review: $review\n" else "قابل دسترس: $reachable   •   نیازمند بررسی: $review\n")
             append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
@@ -1531,13 +1531,13 @@ class MainActivity : AppCompatActivity() {
             results.forEachIndexed { index, r ->
                 append(String.format(Locale.US, "%02d", index + 1)).append("  ").append(r.service).append("\n")
                 append("    ").append(r.host).append("\n")
-                append("    DNS ").append(r.dnsMs?.let { "\$it ms" } ?: "—")
-                    .append("  |  TCP ").append(r.tcpMs?.let { "\$it ms" } ?: "—").append("\n")
-                append("    TLS/SNI ").append(r.sniMs?.let { "\$it ms" } ?: if (english) "Failed" else "ناموفق")
-                    .append("  |  No-SNI ").append(r.noSniMs?.let { "\$it ms" } ?: if (english) "Failed" else "ناموفق").append("\n")
-                append("    HTTPS ").append(r.httpCode?.let { "HTTP \$it" } ?: if (english) "No response" else "بدون پاسخ")
+                append("    DNS ").append(r.dnsMs?.let { "${it} ms" } ?: "—")
+                    .append("  |  TCP ").append(r.tcpMs?.let { "${it} ms" } ?: "—").append("\n")
+                append("    TLS/SNI ").append(r.sniMs?.let { "${it} ms" } ?: if (english) "Failed" else "ناموفق")
+                    .append("  |  No-SNI ").append(r.noSniMs?.let { "${it} ms" } ?: if (english) "Failed" else "ناموفق").append("\n")
+                append("    HTTPS ").append(r.httpCode?.let { "HTTP ${it}" } ?: if (english) "No response" else "بدون پاسخ")
                     .append("  |  ").append(if (english) "Response" else "زمان پاسخ")
-                    .append(" ").append(r.httpMs?.let { "\$it ms" } ?: "—").append("\n")
+                    .append(" ").append(r.httpMs?.let { "${it} ms" } ?: "—").append("\n")
                 append("    ").append(if (english) "STATUS: " else "وضعیت: ").append(r.verdict).append("\n")
                 append("    ").append(r.detail).append("\n")
                 if (index != results.lastIndex) append("    ──────────────────────────────\n")
