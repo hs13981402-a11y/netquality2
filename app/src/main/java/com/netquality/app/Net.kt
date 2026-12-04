@@ -206,6 +206,19 @@ object Net {
         } catch (_: Exception) { null }
     }
 
+    /** TLS handshake with SNI intentionally omitted (diagnostic comparison only). */
+    fun tlsOnceNoSni(domain: String, timeoutMs: Int = 6000): Long? {
+        return try {
+            (SSLSocketFactory.getDefault().createSocket() as SSLSocket).use { socket ->
+                socket.connect(InetSocketAddress(domain, 443), timeoutMs)
+                socket.soTimeout = timeoutMs
+                val started = System.nanoTime()
+                socket.startHandshake()
+                (System.nanoTime() - started) / 1_000_000
+            }
+        } catch (_: Exception) { null }
+    }
+
     data class SiteInfra(
         val ips: List<String>, val cdn: String, val serverHeader: String?,
         val cfRay: String?, val colo: String?, val country: String?,
