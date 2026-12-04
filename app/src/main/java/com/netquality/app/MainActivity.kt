@@ -690,7 +690,7 @@ class MainActivity : AppCompatActivity() {
         val text = Color.parseColor(if (dark) "#E7EEF7" else "#263B53")
         val reportIds = intArrayOf(
             R.id.tvStatus, R.id.tvLog, R.id.tvFilterResult, R.id.tvDnsLookupResult,
-            R.id.tvUdpLossResult, R.id.tvUploadLossResult, R.id.tvAndroidConnectivityResult,
+            R.id.tvUdpLossResult, R.id.tvUploadLossResult,
             R.id.tvTable, R.id.tvPlotInfo, R.id.tvPlotPublicIp, R.id.tvGameResult
         )
         reportIds.forEach { id ->
