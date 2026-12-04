@@ -2559,7 +2559,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(0xFF263746.toInt())
                 setLineSpacing(5f, 1.05f)
                 setPadding(0, 8, 0, 0)
-                isTextSelectable = true
+                setTextIsSelectable(true)
             }
             card.addView(title)
             card.addView(detail)
