@@ -1422,7 +1422,7 @@ class MainActivity : AppCompatActivity() {
     /** One-tap Google ecosystem reachability + explicit TLS SNI diagnostics. */
     private data class GoogleProbeResult(
         val service: String, val host: String, val dnsMs: Long?, val tcpMs: Double?,
-        val sniMs: Double?, val noSniMs: Double?, val httpCode: Int?, val httpMs: Double?,
+        val sniMs: Long?, val noSniMs: Long?, val httpCode: Int?, val httpMs: Long,
         val verdict: String, val detail: String
     )
 
