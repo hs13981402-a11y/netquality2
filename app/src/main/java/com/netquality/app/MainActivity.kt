@@ -814,7 +814,8 @@ class MainActivity : AppCompatActivity() {
                     view.textSize = 13.5f
                 }
                 is TextView -> {
-                    if (view !is EditText) view.setTextColor(ink)
+                    // Navigation buttons have their own high-contrast palette; do not overwrite it here.
+                    if (view !is EditText && view.id !in navIds) view.setTextColor(ink)
                     if (view.textSize >= 17f) {
                         view.setTypeface(Typeface.create("sans-serif", Typeface.BOLD))
                         view.setLetterSpacing(0.005f)
