@@ -1210,6 +1210,14 @@
                         android:textColor="#087F8C"
                         android:textSize="17sp"
                         android:textStyle="bold" />
+                    <Spinner
+                        android:id="@+id/spGameTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="52dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/input_card"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp" />
                     <EditText
                         android:id="@+id/etGameHost"
                         android:layout_width="match_parent"
