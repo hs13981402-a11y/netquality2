@@ -134,6 +134,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etGameHost: EditText
     private lateinit var etGamePort: EditText
     private lateinit var etGameCount: EditText
+    private lateinit var spGameTitle: Spinner
+    private var publicIpSource: String = ""
     private lateinit var tvGameResult: TextView
     private lateinit var btnGameRun: Button
     private lateinit var btnGameShare: Button
@@ -255,6 +257,7 @@ class MainActivity : AppCompatActivity() {
         etGameHost = findViewById(R.id.etGameHost)
         etGamePort = findViewById(R.id.etGamePort)
         etGameCount = findViewById(R.id.etGameCount)
+        spGameTitle = findViewById(R.id.spGameTitle)
         tvGameResult = findViewById(R.id.tvGameResult)
         btnGameRun = findViewById(R.id.btnGameRun)
         btnGameShare = findViewById(R.id.btnGameShare)
@@ -366,6 +369,7 @@ class MainActivity : AppCompatActivity() {
         loadSettings()
         setupAppearanceSettings()
         applyUiLanguage()
+        setupGameProfiles()
         applyAppearanceColors()
         applyReportPresentation()
 
@@ -767,8 +771,9 @@ class MainActivity : AppCompatActivity() {
 
     // ───────── تحلیل کیفیت اتصال بازی ─────────
     private fun runGameQualityTest() {
-        if (btnGameRun.isEnabled.not()) return
-        val host = etGameHost.text.toString().trim()
+        if (!btnGameRun.isEnabled) return
+        val rawHost = etGameHost.text.toString().trim()
+        val host = rawHost.replace(Regex("^https?://", RegexOption.IGNORE_CASE), "").substringBefore("/")
         val portText = etGamePort.text.toString().trim()
         val count = etGameCount.text.toString().trim().toIntOrNull() ?: 10
         val port = if (portText.isBlank()) null else portText.toIntOrNull()
@@ -787,43 +792,57 @@ class MainActivity : AppCompatActivity() {
 
         btnGameRun.isEnabled = false
         gameProgress.visibility = View.VISIBLE
-        tvGameResult.text = if (isEnglishUi()) "Running ICMP probes..." else "در حال اجرای پروب‌های ICMP..."
+        tvGameResult.text = if (isEnglishUi()) "Resolving WAN IP and running probes..." else "در حال دریافت IP عمومی و اجرای آزمون‌ها..."
         lifecycleScope.launch {
             try {
+                val publicIp = fetchPublicIp()
                 val ping = withContext(Dispatchers.IO) { Net.icmpPing(host, count) }
-                val tcp = if (port != null) {
-                    withContext(Dispatchers.IO) { Net.tcpPing(host, port, minOf(count, 10)) }
+                val tcp = if (port != null) withContext(Dispatchers.IO) {
+                    Net.tcpPing(host, port, minOf(count, 10))
                 } else null
                 val english = isEnglishUi()
+                val gameName = spGameTitle.selectedItem?.toString() ?: "Custom"
+                val grade = when {
+                    ping == null || ping.received == 0 -> if (english) "Not rated — no ICMP replies" else "غیرقابل ارزیابی — بدون پاسخ ICMP"
+                    ping.loss >= 5.0 || ping.avg >= 150.0 || ping.jitter >= 30.0 -> if (english) "Poor" else "ضعیف"
+                    ping.loss >= 2.0 || ping.avg >= 100.0 || ping.jitter >= 20.0 -> if (english) "Fair" else "متوسط"
+                    ping.loss == 0.0 && ping.avg <= 60.0 && ping.jitter <= 10.0 -> if (english) "Very good" else "بسیار خوب"
+                    else -> if (english) "Good" else "خوب"
+                }
                 val report = buildString {
-                    append(if (english) "GAME CONNECTION QUALITY REPORT" else "گزارش کیفیت اتصال بازی")
+                    append(if (english) "NETQUALITY • GAME CONNECTION REPORT" else "NETQUALITY • گزارش تحلیل اتصال بازی")
+                    append("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
                     append("\n").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
+                    append("\n").append(if (english) "Game profile: " else "بازی انتخابی: ").append(gameName)
                     append("\n").append(if (english) "Target: " else "مقصد: ").append(host)
+                    append("\n").append(if (english) "Public WAN IP: " else "IP عمومی (WAN): ").append(publicIp)
+                    append("\n").append(if (english) "IP source: " else "منبع IP: ").append(publicIpSourceLabel())
                     append("\n").append(if (english) "ICMP probes: " else "تعداد پروب ICMP: ").append(count)
+                    append("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
                     if (ping == null || ping.received == 0) {
                         append("\n\n").append(if (english) "ICMP: No replies. The target may block ICMP or be unreachable." else "ICMP: پاسخی دریافت نشد؛ ممکن است مقصد پاسخ ICMP را مسدود کرده باشد یا در دسترس نباشد.")
                     } else {
-                        append("\n\nICMP")
-                        append("\n").append(if (english) "Received: " else "دریافتی: ").append(ping.received).append("/").append(ping.sent)
+                        append("\n\n").append(if (english) "LATENCY & STABILITY" else "تأخیر و پایداری")
+                        append("\n").append(if (english) "Received: " else "پاسخ دریافتی: ").append(ping.received).append("/").append(ping.sent)
                         append("\n").append(if (english) "Packet loss: " else "Packet Loss: ").append(String.format(Locale.US, "%.1f%%", ping.loss))
-                        append("\n").append(if (english) "Average: " else "میانگین: ").append(String.format(Locale.US, "%.2f ms", ping.avg))
-                        append("\n").append(if (english) "Minimum / Maximum: " else "حداقل / حداکثر: ").append(String.format(Locale.US, "%.2f / %.2f ms", ping.min, ping.max))
+                        append("\n").append(if (english) "Average RTT: " else "میانگین RTT: ").append(String.format(Locale.US, "%.2f ms", ping.avg))
+                        append("\n").append(if (english) "Min / Max RTT: " else "حداقل / حداکثر RTT: ").append(String.format(Locale.US, "%.2f / %.2f ms", ping.min, ping.max))
                         append("\n").append(if (english) "Jitter (mean absolute delta): " else "Jitter (میانگین اختلاف متوالی): ").append(String.format(Locale.US, "%.2f ms", ping.jitter))
                     }
                     if (tcp != null) {
-                        append("\n\nTCP PORT ").append(port)
+                        append("\n\n").append(if (english) "TCP PORT " else "آزمون پورت TCP ").append(port)
                         if (tcp.received > 0) {
-                            append("\n").append(if (english) "Connection success: " else "اتصال موفق: ").append(tcp.received).append("/").append(tcp.sent)
+                            append("\n").append(if (english) "Successful connects: " else "اتصال موفق: ").append(tcp.received).append("/").append(tcp.sent)
                             append("\n").append(if (english) "Average connect time: " else "میانگین زمان برقراری: ").append(String.format(Locale.US, "%.2f ms", tcp.avg))
-                            append("\n").append(if (english) "Connect failures: " else "عدم موفقیت اتصال: ").append(tcp.sent - tcp.received)
-                        } else {
-                            append("\n").append(if (english) "TCP connection failed or filtered." else "اتصال TCP برقرار نشد یا پورت فیلتر است.")
-                        }
+                            append("\n").append(if (english) "Failed connects: " else "اتصال ناموفق: ").append(tcp.sent - tcp.received)
+                        } else append("\n").append(if (english) "TCP connection failed or filtered." else "اتصال TCP برقرار نشد یا پورت فیلتر است.")
                     }
-                    append("\n\n").append(if (english)
-                        "Interpretation: ICMP results describe reachability to this target, not the exact game-session latency. TCP connect time only checks the selected TCP port. Neither result represents UDP game packet loss."
+                    append("\n\n").append(if (english) "NETWORK INDICATOR: " else "ارزیابی شاخص شبکه: ").append(grade)
+                    append("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+                    append("\n").append(if (english)
+                        "Important: This is a path-quality estimate based on ICMP and optional TCP connect tests. It is not the game's actual session RTT and does not measure game UDP packet loss. For a genuine UDP loss test, use a compatible test server (for example, the Packet Loss tab's iperf3 server)."
                         else
-                        "تفسیر: نتیجه ICMP فقط وضعیت پاسخ‌گویی این مقصد را نشان می‌دهد و الزاماً تأخیر نشست بازی نیست. تست TCP نیز فقط زمان برقراری اتصال به پورت TCP انتخابی را می‌سنجد. هیچ‌کدام معادل Packet Loss ترافیک UDP بازی نیستند.")
+                        "توجه: این ارزیابی بر اساس ICMP و در صورت انتخاب، اتصال TCP است؛ تأخیر واقعی نشست بازی یا Packet Loss ترافیک UDP خود بازی را اندازه‌گیری نمی‌کند. برای سنجش واقعی افت UDP باید از سرور تست سازگار استفاده شود؛ مانند سرور iperf3 در تب Packet Loss.")
                 }
                 lastGameReport = report
                 tvGameResult.text = report
@@ -1540,28 +1559,76 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+    // Shared WAN IP resolver used by all test/report tabs.
+    // Foreign providers are tried first; the Iranian IPMYP endpoint is the fallback.
     private var publicIpCache: String? = null
     private var publicIpCacheTime = 0L
+    private var publicIpCacheSource: String = ""
+
+    private fun isUsablePublicIp(value: String): Boolean {
+        if (!value.matches(Regex("[0-9a-fA-F:.]{3,45}"))) return false
+        return try {
+            val address = InetAddress.getByName(value)
+            !address.isAnyLocalAddress && !address.isLoopbackAddress &&
+                !address.isLinkLocalAddress && !address.isSiteLocalAddress &&
+                !address.isMulticastAddress
+        } catch (_: Exception) { false }
+    }
 
     private suspend fun fetchPublicIp(): String = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        if (!publicIpCache.isNullOrBlank() && now - publicIpCacheTime < 60_000L) return@withContext publicIpCache!!
-        for (provider in listOf("https://api.ipify.org", "https://checkip.amazonaws.com")) {
+        if (!publicIpCache.isNullOrBlank() && now - publicIpCacheTime < 30_000L) {
+            publicIpSource = publicIpCacheSource
+            return@withContext publicIpCache!!
+        }
+        val providers = listOf(
+            "https://api.ipify.org" to "ipify (خارجی)",
+            "https://checkip.amazonaws.com" to "Amazon CheckIP (خارجی)",
+            "https://api.ipmyp.ir/" to "IPMYP ایران (جایگزین داخلی)"
+        )
+        for ((provider, source) in providers) {
             var conn: HttpURLConnection? = null
             try {
                 conn = (URL(provider).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000; readTimeout = 4000; requestMethod = "GET"
-                    setRequestProperty("Cache-Control", "no-cache")
+                    connectTimeout = 4500
+                    readTimeout = 4500
+                    requestMethod = "GET"
+                    setRequestProperty("Cache-Control", "no-cache, no-store")
+                    setRequestProperty("Pragma", "no-cache")
                 }
+                if (conn.responseCode !in 200..299) continue
                 val value = conn.inputStream.bufferedReader().use { it.readText() }.trim()
-                if (value.matches(Regex("[0-9a-fA-F:.]{3,45}"))) {
-                    publicIpCache = value; publicIpCacheTime = now
+                if (isUsablePublicIp(value)) {
+                    publicIpCache = value
+                    publicIpCacheTime = System.currentTimeMillis()
+                    publicIpCacheSource = source
+                    publicIpSource = source
                     return@withContext value
                 }
             } catch (_: Exception) {
             } finally { conn?.disconnect() }
         }
-        publicIpCache ?: "دریافت نشد"
+        publicIpCache = null
+        publicIpCacheTime = 0L
+        publicIpCacheSource = ""
+        publicIpSource = if (isEnglishUi()) "Unavailable" else "دریافت نشد"
+        if (isEnglishUi()) "Not available" else "دریافت نشد"
+    }
+
+    private fun publicIpSourceLabel(): String =
+        if (publicIpSource.isBlank()) (if (isEnglishUi()) "Source unavailable" else "منبع نامشخص")
+        else publicIpSource
+
+    private fun setupGameProfiles() {
+        val profiles = if (isEnglishUi()) {
+            listOf("PUBG Mobile", "Call of Duty Mobile", "Free Fire", "eFootball", "Custom")
+        } else {
+            listOf("PUBG Mobile", "Call of Duty Mobile", "Free Fire", "eFootball", "دلخواه")
+        }
+        spGameTitle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, profiles).also {
+            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        spGameTitle.setSelection(0)
     }
 
     private fun runAndroidConnectivityCheck() {
