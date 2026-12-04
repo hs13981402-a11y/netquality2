@@ -904,8 +904,15 @@ class MainActivity : AppCompatActivity() {
                         Color.parseColor("#304761"))
                 }
                 backgroundTintList = null
-                setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#C7D6E7"))
-                alpha = if (selected) 1f else 0.88f
+                // Keep navigation labels readable regardless of Android light/dark theme
+                // and prevent inherited TextView styling from dimming inactive tabs.
+                setTextColor(ColorStateList.valueOf(
+                    Color.parseColor(if (selected) "#FFFFFF" else "#F1F6FC")
+                ))
+                setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD))
+                alpha = 1f
+                isEnabled = true
+                includeFontPadding = true
                 elevation = resources.displayMetrics.density * if (selected) 3f else 0f
             }
         }
