@@ -685,152 +685,189 @@ class MainActivity : AppCompatActivity() {
         val dark = isDarkTheme()
         val density = resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
-        fun color(value: String) = Color.parseColor(value)
-        val page = color(if (dark) "#0B1220" else "#F3F6FA")
-        val surface = color(if (dark) "#162338" else "#FFFFFF")
-        val border = color(if (dark) "#30445F" else "#DFE7F0")
-        val primary = color("#087F8C")
-        val primaryText = color(if (dark) "#E7EEF7" else "#263B53")
-        val muted = color(if (dark) "#A9BBD0" else "#60758B")
-        fun rounded(fill: Int, stroke: Int = border, radius: Int = 16) =
+        fun col(s: String) = Color.parseColor(s)
+        val page = col(if (dark) "#0A1220" else "#F2F6FC")
+        val surface = col(if (dark) "#142238" else "#FFFFFF")
+        val border = col(if (dark) "#2B405A" else "#DFE8F2")
+        val ink = col(if (dark) "#EAF2FC" else "#172F49")
+        val muted = col(if (dark) "#A9BCD1" else "#60758B")
+        val teal = col("#10A99D")
+        fun shape(fill: Int, stroke: Int = border, radius: Int = 16) =
             android.graphics.drawable.GradientDrawable().apply {
-                setColor(fill)
-                cornerRadius = dp(radius).toFloat()
+                setColor(fill); cornerRadius = dp(radius).toFloat()
                 setStroke(dp(1), stroke)
             }
+        fun gradient(top: Int, bottom: Int, radius: Int = 16, stroke: Int? = null) =
+            android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(top, bottom)
+            ).apply {
+                cornerRadius = dp(radius).toFloat()
+                if (stroke != null) setStroke(dp(1), stroke)
+            }
 
-        // Give every tab the same spacing, surface and typography rhythm.
+        val root = findViewById<android.view.ViewGroup>(android.R.id.content)
+        root.setBackgroundColor(page)
+        val appRoot = root.getChildAt(0) as? android.view.ViewGroup
+        appRoot?.setBackgroundColor(page)
+
+        // Premium dark masthead and navigation rail, consistent in both themes.
+        appRoot?.let { layout ->
+            if (layout.childCount > 0) {
+                val header = layout.getChildAt(0)
+                header.background = gradient(col("#142B49"), col("#0B172B"), 0)
+                header.minimumHeight = dp(82)
+                header.elevation = dp(5).toFloat()
+                if (header is android.view.ViewGroup) {
+                    for (i in 0 until header.childCount) {
+                        val child = header.getChildAt(i)
+                        if (child is TextView) child.setTextColor(col(if (i == 0) "#FFFFFF" else "#B9CCDF"))
+                        if (child is android.view.ViewGroup) {
+                            for (j in 0 until child.childCount) {
+                                val item = child.getChildAt(j)
+                                if (item is TextView) {
+                                    item.setTextColor(col(if (item.text.toString() == "MONITORING" || item.text.toString() == "MONITORING") "#FFFFFF" else "#B9CCDF"))
+                                    if (item.textSize >= 17f) item.setTypeface(Typeface.create("sans-serif", Typeface.BOLD))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (layout.childCount > 1) {
+                val nav = layout.getChildAt(1)
+                nav.setBackgroundColor(col("#101F35"))
+                nav.elevation = dp(4).toFloat()
+            }
+        }
+
         val panelIds = intArrayOf(R.id.panelTest, R.id.panelPlot, R.id.panelSettings,
             R.id.panelChart, R.id.panelFilter, R.id.panelDns, R.id.panelPacketLoss, R.id.panelGame)
         panelIds.forEach { id ->
             val panel = findViewById<View>(id)
             panel?.setBackgroundColor(page)
-            val scroll = panel as? ScrollView
-            scroll?.clipToPadding = false
-            scroll?.setPadding(0, dp(4), 0, dp(18))
-        }
-
-        // Standardize buttons without changing their actions or labels.
-        val primaryButtons = setOf(
-            R.id.btnStart, R.id.btnPlot, R.id.btnFilterCheck, R.id.btnGoogleSuiteCheck,
-            R.id.btnDnsLookup, R.id.btnTcpUpload, R.id.btnTcpDownload, R.id.btnUdpLoss,
-            R.id.btnUploadLoss, R.id.btnGameRun, R.id.btnSave
-        )
-        val navButtons = setOf(R.id.tabTest, R.id.tabPlot, R.id.tabChart, R.id.tabFilter,
-            R.id.tabDns, R.id.tabPacketLoss, R.id.tabGame, R.id.tabSettings)
-        val secondaryButtonIds = intArrayOf(
-            R.id.btnCompareTests, R.id.btnShareTest, R.id.btnHistory, R.id.btnSharePlot,
-            R.id.btnShareGoogleSuite, R.id.btnCompareFilter, R.id.btnShareFilter,
-            R.id.btnAddDnsServer, R.id.btnSharePacketReport, R.id.btnSharePacketText,
-            R.id.btnGameShare, R.id.btnReset
-        )
-        val allButtonIds = primaryButtons + secondaryButtonIds.toList()
-        allButtonIds.forEach { id ->
-            findViewById<Button>(id)?.apply {
-                val isPrimary = id in primaryButtons
-                backgroundTintList = ColorStateList.valueOf(
-                    if (isPrimary) primary else color(if (dark) "#26364D" else "#E6EDF5")
-                )
-                setTextColor(color(if (isPrimary) "#FFFFFF" else if (dark) "#E7EEF7" else "#29415B"))
-                textSize = 13.5f
-                isAllCaps = false
-                minHeight = dp(48)
-                setPadding(dp(16), dp(10), dp(16), dp(10))
-                background = rounded(if (isPrimary) primary else color(if (dark) "#26364D" else "#E6EDF5"),
-                    if (isPrimary) primary else border, 13)
-                elevation = dp(if (isPrimary) 2 else 0).toFloat()
+            (panel as? ScrollView)?.apply {
+                clipToPadding = false
+                setPadding(0, dp(8), 0, dp(22))
+                overScrollMode = View.OVER_SCROLL_NEVER
+            }
+            val content = (panel as? ScrollView)?.getChildAt(0)
+            if (content is android.view.ViewGroup) {
+                content.setPadding(dp(18), dp(14), dp(18), dp(24))
             }
         }
 
-        // Inputs share one high-contrast field treatment in both themes.
-        val root = findViewById<View>(android.R.id.content)
-        fun styleChildren(view: View) {
+        val primaryButtons = setOf(R.id.btnStart, R.id.btnPlot, R.id.btnFilterCheck,
+            R.id.btnGoogleSuiteCheck, R.id.btnDnsLookup, R.id.btnTcpUpload, R.id.btnTcpDownload,
+            R.id.btnUdpLoss, R.id.btnUploadLoss, R.id.btnGameRun, R.id.btnSave)
+        val navIds = setOf(R.id.tabTest, R.id.tabPlot, R.id.tabSettings, R.id.tabChart,
+            R.id.tabFilter, R.id.tabDns, R.id.tabPacketLoss, R.id.tabGame)
+        val allButtons = intArrayOf(
+            R.id.btnStart, R.id.btnHistory, R.id.btnCompareTests, R.id.btnShareTest,
+            R.id.btnPlot, R.id.btnSharePlot, R.id.btnFilterCheck, R.id.btnGoogleSuiteCheck,
+            R.id.btnShareGoogleSuite, R.id.btnCompareFilter, R.id.btnShareFilter,
+            R.id.btnDnsLookup, R.id.btnAddDnsServer, R.id.btnTcpUpload, R.id.btnTcpDownload,
+            R.id.btnUdpLoss, R.id.btnUploadLoss, R.id.btnSharePacketReport,
+            R.id.btnSharePacketText, R.id.btnSave, R.id.btnReset, R.id.btnGameRun, R.id.btnGameShare
+        )
+        allButtons.forEach { id ->
+            findViewById<Button>(id)?.apply {
+                val main = id in primaryButtons
+                val fill = if (main) teal else col(if (dark) "#20334C" else "#E9F0F7")
+                val edge = if (main) col("#38C8B7") else border
+                background = if (main) gradient(col("#18B9A8"), col("#087F83"), 15, edge)
+                    else shape(fill, edge, 14)
+                backgroundTintList = null
+                foreground = android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(col(if (main) "#55FFFFFF" else "#334F789A")), null, null)
+                setTextColor(col(if (main) "#FFFFFF" else if (dark) "#E5EFFA" else "#29445F"))
+                textSize = 13.5f
+                isAllCaps = false
+                minHeight = dp(if (main) 54 else 48)
+                setPadding(dp(18), dp(11), dp(18), dp(11))
+                stateListAnimator = null
+                elevation = dp(if (main) 3 else 1).toFloat()
+            }
+        }
+
+        fun styleTree(view: View) {
             when (view) {
                 is EditText -> {
-                    view.background = rounded(surface, border, 12)
-                    view.setTextColor(primaryText)
-                    view.setHintTextColor(muted)
-                    view.setPadding(dp(13), dp(11), dp(13), dp(11))
-                    view.minHeight = dp(50)
-                    view.textSize = 14f
+                    view.background = shape(surface, border, 13)
+                    view.setTextColor(ink); view.setHintTextColor(muted)
+                    view.setPadding(dp(14), dp(12), dp(14), dp(12))
+                    view.minHeight = dp(52); view.textSize = 14f
                 }
                 is Spinner -> {
-                    view.background = rounded(surface, border, 12)
-                    view.setPadding(dp(10), dp(4), dp(10), dp(4))
+                    view.background = shape(surface, border, 13)
+                    view.setPadding(dp(12), dp(5), dp(12), dp(5))
                 }
                 is CheckBox -> {
-                    view.setTextColor(primaryText)
-                    view.buttonTintList = ColorStateList.valueOf(primary)
+                    view.setTextColor(ink)
+                    view.buttonTintList = ColorStateList.valueOf(teal)
                     view.textSize = 13.5f
-                    view.setPadding(dp(3), dp(5), dp(3), dp(5))
+                    view.setPadding(dp(4), dp(7), dp(4), dp(7))
                 }
                 is RadioButton -> {
-                    view.setTextColor(primaryText)
-                    view.buttonTintList = ColorStateList.valueOf(primary)
+                    view.setTextColor(ink)
+                    view.buttonTintList = ColorStateList.valueOf(teal)
                     view.textSize = 13.5f
                 }
                 is TextView -> {
-                    view.setTextColor(primaryText)
-                    if (view.textSize / resources.displayMetrics.scaledDensity >= 17f) {
+                    if (view !is EditText) view.setTextColor(ink)
+                    if (view.textSize >= 17f) {
                         view.setTypeface(Typeface.create("sans-serif", Typeface.BOLD))
+                        view.setLetterSpacing(0.005f)
                     }
                 }
             }
             if (view is android.view.ViewGroup) {
-                for (i in 0 until view.childCount) styleChildren(view.getChildAt(i))
+                for (i in 0 until view.childCount) styleTree(view.getChildAt(i))
             }
         }
-        styleChildren(root)
+        styleTree(root)
 
-        // Consistent report cards: latest result remains readable and selectable.
-        val reportIds = intArrayOf(
-            R.id.tvStatus, R.id.tvLog, R.id.tvFilterResult, R.id.tvGoogleSuiteResult,
-            R.id.tvDnsLookupResult, R.id.tvTcpUploadResult, R.id.tvTcpDownloadResult,
-            R.id.tvUdpLossResult, R.id.tvUploadLossResult, R.id.tvTable,
-            R.id.tvPlotInfo, R.id.tvPlotPublicIp, R.id.tvGameResult
-        )
+        val reportIds = intArrayOf(R.id.tvStatus, R.id.tvLog, R.id.tvFilterResult,
+            R.id.tvGoogleSuiteResult, R.id.tvDnsLookupResult, R.id.tvTcpUploadResult,
+            R.id.tvTcpDownloadResult, R.id.tvUdpLossResult, R.id.tvUploadLossResult,
+            R.id.tvTable, R.id.tvPlotInfo, R.id.tvPlotPublicIp, R.id.tvGameResult)
         reportIds.forEach { id ->
             findViewById<TextView>(id)?.apply {
-                setTextColor(primaryText)
+                setTextColor(ink)
                 textSize = when (id) {
-                    R.id.tvPlotPublicIp -> 15f
+                    R.id.tvStatus -> 16f
+                    R.id.tvPlotPublicIp -> 14.5f
                     R.id.tvTable -> 10f
                     else -> 13.5f
                 }
-                setLineSpacing(dp(5).toFloat(), 1.08f)
-                setPadding(dp(15), dp(14), dp(15), dp(14))
-                minHeight = dp(58)
-                background = rounded(surface, border, 16)
-                elevation = dp(1).toFloat()
+                setLineSpacing(dp(5).toFloat(), 1.10f)
+                setPadding(dp(17), dp(16), dp(17), dp(16))
+                minHeight = dp(if (id == R.id.tvStatus) 94 else 62)
+                background = shape(surface, border, 17)
+                elevation = dp(2).toFloat()
                 setTextIsSelectable(true)
-                if (id == R.id.tvPlotPublicIp) {
-                    setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD))
-                    gravity = android.view.Gravity.CENTER_VERTICAL
+                if (id == R.id.tvStatus) setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD))
+                if (id == R.id.tvPlotPublicIp || id == R.id.tvTable) {
                     textDirection = View.TEXT_DIRECTION_LTR
                     layoutDirection = View.LAYOUT_DIRECTION_LTR
                 }
-                if (id == R.id.tvTable) {
-                    typeface = Typeface.MONOSPACE
-                    textDirection = View.TEXT_DIRECTION_LTR
-                    layoutDirection = View.LAYOUT_DIRECTION_LTR
-                }
+                if (id == R.id.tvTable) typeface = Typeface.MONOSPACE
             }
         }
-
-        // Graphs look like one family of monitoring panels.
         intArrayOf(R.id.graph, R.id.graphLarge, R.id.graphJitter, R.id.graphLoss).forEach { id ->
             findViewById<View>(id)?.apply {
-                background = rounded(surface, border, 16)
-                elevation = dp(1).toFloat()
+                background = shape(surface, border, 18)
+                elevation = dp(2).toFloat()
+                setPadding(dp(9), dp(9), dp(9), dp(9))
             }
         }
-
-        // Restore the navigation strip's active/inactive colors after styling the content.
-        navButtons.forEach { id ->
+        navIds.forEach { id ->
             findViewById<Button>(id)?.apply {
                 isAllCaps = false
-                minHeight = dp(44)
+                minHeight = dp(46)
                 textSize = 12.5f
+                setPadding(dp(15), dp(8), dp(15), dp(8))
+                stateListAnimator = null
             }
         }
     }
@@ -841,7 +878,7 @@ class MainActivity : AppCompatActivity() {
             if (index == i) {
                 panel.alpha = 0f
                 panel.visibility = View.VISIBLE
-                panel.animate().alpha(1f).setDuration(160L).start()
+                panel.animate().alpha(1f).setDuration(210L).start()
             } else {
                 panel.animate().cancel()
                 panel.visibility = View.GONE
@@ -849,37 +886,34 @@ class MainActivity : AppCompatActivity() {
             }
         }
         getSharedPreferences("netq", MODE_PRIVATE).edit().putInt("last_panel", i).apply()
-
         val dark = isDarkTheme()
         val tabIds = intArrayOf(R.id.tabTest, R.id.tabPlot, R.id.tabSettings, R.id.tabChart,
             R.id.tabFilter, R.id.tabDns, R.id.tabPacketLoss, R.id.tabGame)
         tabIds.forEachIndexed { index, id ->
             findViewById<Button>(id)?.apply {
                 val selected = index == i
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor(
-                    when {
-                        selected -> "#087F8C"
-                        dark -> "#26364D"
-                        else -> "#EAF0F6"
-                    }
-                ))
-                setTextColor(Color.parseColor(
-                    when {
-                        selected -> "#FFFFFF"
-                        dark -> "#DCE8F4"
-                        else -> "#34465C"
-                    }
-                ))
-                alpha = 1f
+                val fill = if (selected) Color.parseColor("#10A99D")
+                    else Color.parseColor("#182B43")
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    if (selected) intArrayOf(Color.parseColor("#20C6B3"), Color.parseColor("#087F83"))
+                    else intArrayOf(fill, fill)
+                ).apply {
+                    cornerRadius = resources.displayMetrics.density * 15f
+                    if (!selected) setStroke((resources.displayMetrics.density).toInt().coerceAtLeast(1),
+                        Color.parseColor("#304761"))
+                }
+                backgroundTintList = null
+                setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#C7D6E7"))
+                alpha = if (selected) 1f else 0.88f
+                elevation = resources.displayMetrics.density * if (selected) 3f else 0f
             }
         }
-        // Keep the active tab fully visible when the navigation strip is horizontally scrolled.
         val activeTab = findViewById<Button>(tabIds[i])
         activeTab.post {
-            val horizontal = (activeTab.parent?.parent as? android.widget.HorizontalScrollView)
+            val horizontal = activeTab.parent?.parent as? android.widget.HorizontalScrollView
             horizontal?.smoothScrollTo(
-                (activeTab.left - (horizontal.width - activeTab.width) / 2).coerceAtLeast(0),
-                0
+                (activeTab.left - (horizontal.width - activeTab.width) / 2).coerceAtLeast(0), 0
             )
         }
     }
