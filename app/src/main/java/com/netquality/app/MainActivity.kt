@@ -849,8 +849,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 lastGameReport = report
                 tvGameResult.text = report
+                saveDetailedReport(if (english) "Game quality" else "کیفیت گیم", report)
             } catch (e: Exception) {
                 tvGameResult.text = (if (isEnglishUi()) "Test failed: " else "اجرای آزمون ناموفق بود: ") + (e.message ?: "Unknown error")
+                saveDetailedReport(if (isEnglishUi()) "Game quality" else "کیفیت گیم", tvGameResult.text.toString())
             } finally {
                 gameProgress.visibility = View.GONE
                 btnGameRun.isEnabled = true
@@ -1086,6 +1088,14 @@ class MainActivity : AppCompatActivity() {
         if (streams == null || streams !in 1..16) { resultView.text = "تعداد جریان موازی باید بین 1 تا 16 باشد."; etIperfStreams.requestFocus(); return }
         if (duration == null || duration !in 5..60) { resultView.text = "مدت آزمون باید بین 5 تا 60 ثانیه باشد."; etIperfDuration.requestFocus(); return }
         button.isEnabled = false
+        tvTcpUploadResult.text = ""
+        tvTcpDownloadResult.text = ""
+        tvUdpLossResult.text = ""
+        tvUploadLossResult.text = ""
+        lastTcpUploadReport = null
+        lastTcpDownloadReport = null
+        lastUdpUploadReport = null
+        lastUdpDownloadReport = null
         val direction = if (reverse) "TCP Reverse / Download" else "TCP Upload"
         resultView.text = "⏳ آزمون $direction در حال اجراست…\nجریان‌ها: $streams • مدت: $duration ثانیه"
         lifecycleScope.launch {
@@ -1095,10 +1105,12 @@ class MainActivity : AppCompatActivity() {
                 val report = formatIperfTcpReport(publicIp, result)
                 if (reverse) lastTcpDownloadReport = report else lastTcpUploadReport = report
                 resultView.text = report
+                saveDetailedReport(if (reverse) "TCP Reverse / Download" else "TCP Upload", report)
             } catch (e: Exception) {
                 val errorReport = "⚠ آزمون $direction تکمیل نشد\n${e.message ?: "خطای نامشخص"}\n\nاین وضعیت به‌معنای Retr یا Packet Loss نیست."
                 if (reverse) lastTcpDownloadReport = errorReport else lastTcpUploadReport = errorReport
                 resultView.text = errorReport
+                saveDetailedReport(if (reverse) "TCP Reverse / Download" else "TCP Upload", errorReport)
             } finally { button.isEnabled = true }
         }
     }
@@ -1279,6 +1291,14 @@ class MainActivity : AppCompatActivity() {
             return
         }
         button.isEnabled = false
+        tvTcpUploadResult.text = ""
+        tvTcpDownloadResult.text = ""
+        tvUdpLossResult.text = ""
+        tvUploadLossResult.text = ""
+        lastTcpUploadReport = null
+        lastTcpDownloadReport = null
+        lastUdpUploadReport = null
+        lastUdpDownloadReport = null
         val direction = if (reverse) "دانلود UDP (Reverse)" else "آپلود UDP"
         resultView.text = "⏳ آزمون $direction در حال اجراست...\nنرخ کل: $totalMbps Mbps  •  جریان موازی: $streams  •  مدت: $duration ثانیه"
         lifecycleScope.launch {
@@ -1291,6 +1311,7 @@ class MainActivity : AppCompatActivity() {
                 )
                 if (reverse) lastUdpDownloadReport = report else lastUdpUploadReport = report
                 resultView.text = report
+                saveDetailedReport(if (reverse) "UDP Reverse / Download" else "UDP Upload", report)
             } catch (e: Exception) {
                 val errorReport = buildString {
                     append("⚠ آزمون UDP قابل تکمیل نبود\n")
@@ -1301,6 +1322,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (reverse) lastUdpDownloadReport = errorReport else lastUdpUploadReport = errorReport
                 resultView.text = errorReport
+                saveDetailedReport(if (reverse) "UDP Reverse / Download" else "UDP Upload", errorReport)
             } finally { button.isEnabled = true }
         }
     }
@@ -2213,6 +2235,23 @@ class MainActivity : AppCompatActivity() {
         sp.edit().putString("history", lines.joinToString("\n")).apply()
     }
 
+    private fun saveDetailedReport(category: String, report: String) {
+        if (report.isBlank()) return
+        val prefs = getSharedPreferences("netq", MODE_PRIVATE)
+        val old = try { JSONArray(prefs.getString("report_history", "[]") ?: "[]") }
+            catch (_: Exception) { JSONArray() }
+        val item = JSONObject().apply {
+            put("category", category)
+            put("time", SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
+            put("report", report)
+        }
+        val next = JSONArray().put(item)
+        for (i in 0 until minOf(old.length(), 39)) {
+            try { next.put(old.getJSONObject(i)) } catch (_: Exception) { }
+        }
+        prefs.edit().putString("report_history", next.toString()).apply()
+    }
+
     private fun saveFullSnapshot(time: String, operator: String, network: String,
                                  ping: String, loss: String, speed: String,
                                  verdict: String, report: String) {
@@ -2478,10 +2517,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun showHistory() {
         val sp = getSharedPreferences("netq", MODE_PRIVATE)
-        val entries = (sp.getString("history", "") ?: "").lines().filter { it.isNotBlank() }
-        if (entries.isEmpty()) {
+        val simpleEntries = (sp.getString("history", "") ?: "").lines().filter { it.isNotBlank() }
+        val detailed = try { JSONArray(sp.getString("report_history", "[]") ?: "[]") }
+            catch (_: Exception) { JSONArray() }
+        val reports = ArrayList<Pair<String, String>>()
+        for (i in 0 until detailed.length()) {
+            val item = try { detailed.getJSONObject(i) } catch (_: Exception) { continue }
+            val category = item.optString("category", "گزارش آزمون")
+            val time = item.optString("time", "")
+            val report = item.optString("report", "")
+            if (report.isNotBlank()) reports.add("$category  •  $time" to report)
+        }
+        simpleEntries.forEachIndexed { index, entry ->
+            reports.add("خلاصه تست کامل ${simpleEntries.size - index}" to entry.replace(" | ", "\n"))
+        }
+        if (reports.isEmpty()) {
             AlertDialog.Builder(this).setTitle("گزارش‌های ذخیره‌شده")
-                .setMessage("هنوز گزارشی ذخیره نشده است. پس از اجرای تست کامل، نتیجه‌ها اینجا ثبت می‌شوند.")
+                .setMessage("هنوز گزارشی ذخیره نشده است. پس از اجرای هر آزمون، گزارش آن در این قسمت نگهداری می‌شود.")
                 .setPositiveButton("متوجه شدم", null).show()
             return
         }
@@ -2489,40 +2541,42 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 8, 18, 8)
         }
-        entries.forEachIndexed { index, entry ->
+        reports.forEach { (heading, reportText) ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(16, 14, 16, 14)
                 background = ContextCompat.getDrawable(this@MainActivity, R.drawable.report_card)
             }
             val title = TextView(this).apply {
-                text = "گزارش ${entries.size - index}"
-                textSize = 14f
+                text = heading
+                textSize = 13f
                 setTextColor(0xFF087E8B.toInt())
                 setTypeface(typeface, Typeface.BOLD)
             }
             val detail = TextView(this).apply {
-                text = entry.replace(" | ", "\n")
-                textSize = 13f
+                text = reportText
+                textSize = 12.5f
                 setTextColor(0xFF263746.toInt())
                 setLineSpacing(5f, 1.05f)
                 setPadding(0, 8, 0, 0)
+                isTextSelectable = true
             }
             card.addView(title)
             card.addView(detail)
             container.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 12 })
         }
         val scroll = ScrollView(this).apply { addView(container) }
+        val allText = reports.joinToString("\n\n") { (heading, body) -> "$heading\n$body" }
         AlertDialog.Builder(this)
-            .setTitle("گزارش‌های ذخیره‌شده (${entries.size})")
+            .setTitle("تاریخچه گزارش‌ها (${reports.size})")
             .setView(scroll)
             .setPositiveButton("بستن", null)
-            .setNeutralButton("اشتراک‌گذاری همه") { _, _ -> share("گزارش‌های NetQuality\n\n" + entries.joinToString("\n\n")) }
+            .setNeutralButton("اشتراک‌گذاری همه") { _, _ -> share("گزارش‌های NetQuality\n\n$allText") }
             .setNegativeButton("پاک کردن همه") { _, _ ->
                 AlertDialog.Builder(this).setMessage("همه گزارش‌های ذخیره‌شده پاک شوند؟")
                     .setNegativeButton("انصراف", null)
                     .setPositiveButton("پاک شود") { _, _ ->
-                        sp.edit().remove("history").apply()
+                        sp.edit().remove("history").remove("report_history").apply()
                         Toast.makeText(this, "گزارش‌ها پاک شدند", Toast.LENGTH_SHORT).show()
                     }.show()
             }.show()
