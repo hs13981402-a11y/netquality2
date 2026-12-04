@@ -724,7 +724,7 @@ class MainActivity : AppCompatActivity() {
             R.id.btnAddDnsServer, R.id.btnSharePacketReport, R.id.btnSharePacketText,
             R.id.btnGameShare, R.id.btnReset
         )
-        val allButtonIds = primaryButtons + secondaryButtonIds
+        val allButtonIds = primaryButtons + secondaryButtonIds.toList()
         allButtonIds.forEach { id ->
             findViewById<Button>(id)?.apply {
                 val isPrimary = id in primaryButtons
